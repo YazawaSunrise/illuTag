@@ -34,6 +34,7 @@ import ReferenceBoardView from './components/ReferenceBoardView.vue'
 import SettingsView from './components/SettingsView.vue'
 import ImageArtistDetails from './components/ImageArtistDetails.vue'
 import { artistName, type ArtistAccount, type ArtistConfig } from './types/artists'
+import { formatDisplayPath } from './utils/pathDisplay'
 import SlideshowOverlay from './components/SlideshowOverlay.vue'
 import { useAppSettings, type FolderImageDropMode } from './composables/useAppSettings'
 import { useBackgroundScan } from './composables/useBackgroundScan'
@@ -2881,7 +2882,7 @@ async function retryProcessingFailure(failureId: number) {
 
 async function copyProcessingFailurePath(sourcePath: string) {
   try {
-    await navigator.clipboard.writeText(sourcePath)
+    await navigator.clipboard.writeText(formatDisplayPath(sourcePath))
     statusText.value = '图片路径已复制'
   } catch (error) {
     errorText.value = `复制图片路径失败：${formatError(error)}`
@@ -5385,7 +5386,7 @@ console.info(
             class="import-library-picker__option"
             @click="closeImportLibraryFolderPicker(folder.id)"
           >
-            {{ folder.path }}
+            {{ formatDisplayPath(folder.path) }}
           </button>
         </div>
         <div class="import-library-picker__actions">
@@ -5501,7 +5502,7 @@ console.info(
       <article class="image-detail-modal__dialog" @click.stop>
         <h4>确认移除索引</h4>
         <p class="image-detail-modal__dialog-text">该操作不会删除本地文件，仅移除该图库文件夹的索引。</p>
-        <p class="image-detail-modal__dialog-text">{{ removeFolderConfirmPath }}</p>
+        <p class="image-detail-modal__dialog-text">{{ formatDisplayPath(removeFolderConfirmPath) }}</p>
         <div class="image-detail-modal__dialog-actions">
           <button type="button" class="secondary-button" @click="closeRemoveFolderConfirm()">取消</button>
           <button type="button" class="danger-button" @click="confirmRemoveFolder()">确认移除</button>

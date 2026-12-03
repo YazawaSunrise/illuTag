@@ -20,6 +20,7 @@ import type { FolderImageDropMode, InferenceDevice } from '../composables/useApp
 import type { GpuRuntimeStatus } from '../composables/useGpuRuntime'
 import { formatClipImageDevice, type ClipImageDeviceStatus } from '../types/app-state'
 import type { ArtistConfig } from '../types/artists'
+import { formatDisplayPath } from '../utils/pathDisplay'
 import ArtistSettings from './ArtistSettings.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 
@@ -562,7 +563,7 @@ function organizedExportSelection() {
 
               <div v-if="folders.length > 0" class="folder-list">
                 <div v-for="folder in folders" :key="folder.path" class="folder-row">
-                  <span>{{ folder.path }}</span>
+                  <span>{{ formatDisplayPath(folder.path) }}</span>
                   <button
                     class="danger-button"
                     type="button"
@@ -578,7 +579,7 @@ function organizedExportSelection() {
 
             <div class="settings-card settings-card--padded">
               <div class="settings-card__title">数据目录（应用数据库和缓存）</div>
-              <span class="settings__data-directory-path">{{ dataDirectoryPath || '读取中…' }}</span>
+              <span class="settings__data-directory-path">{{ formatDisplayPath(dataDirectoryPath) || '读取中…' }}</span>
               <div class="settings__thumbnail-actions">
                 <button
                   class="secondary-button"
@@ -601,7 +602,7 @@ function organizedExportSelection() {
               </div>
               <div v-if="nextDataDirectoryPath" class="settings__data-directory-main" role="status">
                 <span class="settings__data-directory-restart">下次启动使用 · 请重启 illuTag</span>
-                <span class="settings__data-directory-path">{{ nextDataDirectoryPath }}</span>
+                <span class="settings__data-directory-path">{{ formatDisplayPath(nextDataDirectoryPath) }}</span>
               </div>
               <p v-if="dataDirectorySelectionNotice" class="settings__progress" role="status">
                 {{ dataDirectorySelectionNotice }}
@@ -609,7 +610,7 @@ function organizedExportSelection() {
               <p v-if="dataDirectorySelectionError" class="error" role="alert">{{ dataDirectorySelectionError }}</p>
               <p v-if="dataDirectoryWarning" class="settings__data-directory-warning">{{ dataDirectoryWarning }}</p>
               <p v-if="legacyDataDirectoryPath" class="settings__data-directory-warning">
-                检测到旧版 AppData 数据：{{ legacyDataDirectoryPath }}。可通过「选择数据目录」打开。
+                检测到旧版 AppData 数据：{{ formatDisplayPath(legacyDataDirectoryPath) }}。可通过「选择数据目录」打开。
               </p>
             </div>
 
@@ -1123,8 +1124,8 @@ function organizedExportSelection() {
                 >
                   <div class="settings__processing-failure-main">
                     <strong>{{ group.fileName }}</strong>
-                    <span class="settings__processing-failure-path" :title="group.sourcePath">
-                      {{ group.sourcePath }}
+                    <span class="settings__processing-failure-path" :title="formatDisplayPath(group.sourcePath)">
+                      {{ formatDisplayPath(group.sourcePath) }}
                     </span>
                     <div class="settings__processing-failure-reasons">
                       <span
