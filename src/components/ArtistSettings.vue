@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import Close from '@icon-park/vue-next/es/icons/Close'
 import Down from '@icon-park/vue-next/es/icons/Down'
 import Plus from '@icon-park/vue-next/es/icons/Plus'
 import Up from '@icon-park/vue-next/es/icons/Up'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type {
   ArtistConfig,
+  ArtistProfileSyncStatus,
   ArtistRecognitionReport,
   ArtistRole,
   ArtistRule,
@@ -37,6 +39,7 @@ const PRESETS = [
 
 const rules = ref<ArtistRule[]>([])
 const repostHandles = ref<string[]>([])
+const autoSyncProfiles = ref(true)
 const repostInput = ref('')
 const sampleText = ref(
   '20261121-121040_totomoto_illust_HXpdwAUa8AAnobx.jpg\n20261121-110019_tetosigure_HXo5ExsagAE3Ta3.png\n20261121-130500_anime_repost_bot_HX99x88y77z.jpg',
@@ -45,11 +48,21 @@ const samples = ref<ArtistSampleMatch[] | null>(null)
 const sampleError = ref('')
 const preview = ref<ArtistRecognitionReport | null>(null)
 const applied = ref<ArtistRecognitionReport | null>(null)
+const syncStatus = ref<ArtistProfileSyncStatus | null>(null)
+const syncActionBusy = ref(false)
 const busy = ref(false)
 const error = ref('')
 
 let sampleDebounceTimer: number | null = null
 let sampleRequestSeq = 0
+let syncPollTimer: number | null = null
+let unlistenProfileUpdated: UnlistenFn | null = null
+
+const syncProgressPercent = computed(() => {
+  const status = syncStatus.value
+  if (!status || status.totalArtists <= 0) return 0
+  return Math.min(100, Math.round((status.syncedArtists / status.totalArtists) * 100))
+})
 
 const dirty = computed(() => {
   if (!props.config) return false
@@ -66,10 +79,12 @@ watch(
   (next) => {
     rules.value = next?.rules.map((rule) => ({ ...rule })) ?? []
     repostHandles.value = [...(next?.repostHandles ?? [])]
+    autoSyncProfiles.value = next?.autoSyncProfiles ?? true
     preview.value = null
     applied.value = null
     error.value = ''
     scheduleLiveSamplePreview()
+    void refreshSyncStatus()
   },
   { immediate: true },
 )
@@ -84,11 +99,83 @@ watch(
   { deep: true },
 )
 
+onMounted(async () => {
+  await refreshSyncStatus()
+  try {
+    unlistenProfileUpdated = await listen('artist-profile-updated', () => {
+      void refreshSyncStatus()
+    })
+  } catch {
+    // Non-Tauri environment fallback
+  }
+})
+
 onBeforeUnmount(() => {
   if (sampleDebounceTimer !== null) {
     window.clearTimeout(sampleDebounceTimer)
   }
+  stopSyncPolling()
+  if (unlistenProfileUpdated) {
+    unlistenProfileUpdated()
+    unlistenProfileUpdated = null
+  }
 })
+
+function stopSyncPolling() {
+  if (syncPollTimer !== null) {
+    window.clearInterval(syncPollTimer)
+    syncPollTimer = null
+  }
+}
+
+function updateSyncPolling(running: boolean) {
+  if (running && syncPollTimer === null) {
+    syncPollTimer = window.setInterval(() => {
+      void refreshSyncStatus()
+    }, 1500)
+  } else if (!running) {
+    stopSyncPolling()
+  }
+}
+
+async function refreshSyncStatus() {
+  try {
+    const status = await invoke<ArtistProfileSyncStatus>('artist_profile_sync_status_command')
+    syncStatus.value = status
+    updateSyncPolling(status.running)
+  } catch {
+    stopSyncPolling()
+  }
+}
+
+async function startSyncNow() {
+  if (syncActionBusy.value) return
+  syncActionBusy.value = true
+  error.value = ''
+  try {
+    const status = await invoke<ArtistProfileSyncStatus>('start_artist_profile_sync_command')
+    syncStatus.value = status
+    updateSyncPolling(status.running)
+  } catch (err) {
+    error.value = String(err)
+  } finally {
+    syncActionBusy.value = false
+  }
+}
+
+async function pauseSyncNow() {
+  if (syncActionBusy.value) return
+  syncActionBusy.value = true
+  try {
+    const status = await invoke<ArtistProfileSyncStatus>('pause_artist_profile_sync_command')
+    syncStatus.value = status
+    updateSyncPolling(status.running)
+  } catch (err) {
+    error.value = String(err)
+  } finally {
+    syncActionBusy.value = false
+  }
+}
 
 function scheduleLiveSamplePreview() {
   if (sampleDebounceTimer !== null) {
@@ -137,22 +224,37 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-async function persistConfig(enabled: boolean, currentRules: ArtistRule[], currentReposts: string[]) {
+async function persistConfig(
+  enabled: boolean,
+  currentRules: ArtistRule[],
+  currentReposts: string[],
+  currentAutoSync = autoSyncProfiles.value,
+) {
   const saved = await invoke<ArtistConfig>('save_artist_settings_command', {
     config: {
       enabled,
       rules: currentRules.map((rule) => ({ ...rule })),
       repostHandles: [...currentReposts],
+      autoSyncProfiles: currentAutoSync,
     },
   })
   emit('saved', saved)
+  await refreshSyncStatus()
   return saved
 }
 
 function toggleEnabled(enabled: boolean) {
   if (!props.config) return
   void run(async () => {
-    await persistConfig(enabled, rules.value, repostHandles.value)
+    await persistConfig(enabled, rules.value, repostHandles.value, autoSyncProfiles.value)
+  })
+}
+
+function toggleAutoSync(next: boolean) {
+  if (!props.config) return
+  autoSyncProfiles.value = next
+  void run(async () => {
+    await persistConfig(props.config!.enabled, rules.value, repostHandles.value, next)
   })
 }
 
@@ -204,6 +306,7 @@ function recognizeLibrary(apply: boolean) {
       applied.value = result
       preview.value = null
       emit('applied')
+      await refreshSyncStatus()
     }
   })
 }
@@ -218,15 +321,78 @@ function saveConfigOnly() {
 
 <template>
   <div class="artist-settings">
-    <div v-if="config" class="settings-card">
+    <div v-if="config" class="settings-card settings-card--divided">
       <SettingsSwitch
         label="启用画师识别模块"
         badge="高阶功能"
-        description="从本地文件名解析 X 画师 ID，纯本地运行不联网；关闭时详情页不会出现画师卡片。"
+        description="从本地文件名解析 X 画师 ID，纯本地运行；关闭时详情页不会出现画师卡片。"
         :checked="config.enabled"
         :disabled="busy"
         @change="toggleEnabled"
       />
+      <SettingsSwitch
+        v-if="config.enabled"
+        label="自动从 X 同步画师昵称与头像"
+        description="识别出画师后在后台以约 1.2 秒/人的速度自动补全一次并缓存在本地；连续断网或限流时自动暂停，不会覆盖手动备注。"
+        :checked="autoSyncProfiles"
+        :disabled="busy"
+        @change="toggleAutoSync"
+      />
+      <div
+        v-if="
+          config.enabled &&
+          syncStatus &&
+          (syncStatus.totalArtists > 0 || syncStatus.running || syncStatus.paused)
+        "
+        class="artist-settings__sync-bar"
+      >
+        <div class="artist-settings__sync-head">
+          <div class="artist-settings__sync-copy">
+            <span class="settings-card__title">
+              已同步 {{ syncStatus.syncedArtists }} / {{ syncStatus.totalArtists }} 位画师
+              <template v-if="syncStatus.running && syncStatus.lastHandle">
+                · 正在同步 @{{ syncStatus.lastHandle }}
+              </template>
+            </span>
+            <p v-if="syncStatus.paused && syncStatus.pauseReason" class="settings-card__subtitle">
+              {{ syncStatus.pauseReason }}
+            </p>
+            <p v-else-if="syncStatus.pendingArtists === 0 && syncStatus.totalArtists > 0" class="settings-card__subtitle">
+              全部画师资料已缓存在本地，后续不再重复请求；需要更新时可在详情页点击“刷新 X 资料”。
+            </p>
+          </div>
+          <div class="artist-settings__sync-actions">
+            <button
+              v-if="syncStatus.running"
+              type="button"
+              class="secondary-button"
+              :disabled="syncActionBusy"
+              @click="pauseSyncNow()"
+            >
+              暂停
+            </button>
+            <button
+              v-else-if="autoSyncProfiles && (syncStatus.pendingArtists > 0 || syncStatus.paused)"
+              type="button"
+              class="secondary-button"
+              :disabled="syncActionBusy"
+              @click="startSyncNow()"
+            >
+              {{ syncStatus.paused ? '继续同步' : '立即同步' }}
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="syncStatus.totalArtists > 0 && (syncStatus.running || syncStatus.pendingArtists > 0)"
+          class="settings__progressbar"
+          role="progressbar"
+          :aria-valuenow="syncProgressPercent"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="settings__progressbar-fill" :style="{ width: `${syncProgressPercent}%` }" />
+        </div>
+      </div>
     </div>
     <p v-else class="settings__progress" role="status">正在读取画师设置…</p>
 
@@ -699,5 +865,31 @@ function saveConfigOnly() {
 
 .artist-settings__dirty-hint {
   color: var(--illu-warn);
+}
+
+.artist-settings__sync-bar {
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.artist-settings__sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.artist-settings__sync-copy {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.artist-settings__sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 </style>

@@ -9,12 +9,17 @@ export type ArtistConfig = {
   enabled: boolean
   rules: ArtistRule[]
   repostHandles: string[]
+  autoSyncProfiles: boolean
 }
 
 export type ArtistAccount = {
   id: number
   handle: string
   nickname: string | null
+  remoteName?: string | null
+  avatarPath?: string | null
+  profileSyncedAt?: number | null
+  profileSyncStatus?: string | null
 }
 
 export type ArtistDetail = {
@@ -46,6 +51,22 @@ export type MarkRepostResult = {
   detail: ArtistDetail
 }
 
+export type ArtistProfileSyncStatus = {
+  running: boolean
+  paused: boolean
+  pauseReason: string | null
+  totalArtists: number
+  syncedArtists: number
+  pendingArtists: number
+  lastHandle: string | null
+  lastError: string | null
+}
+
+export type RefreshArtistProfileResult = {
+  account: ArtistAccount
+  detail: ArtistDetail | null
+}
+
 export function artistName(account: ArtistAccount) {
-  return account.nickname?.trim() || `@${account.handle}`
+  return account.nickname?.trim() || account.remoteName?.trim() || `@${account.handle}`
 }

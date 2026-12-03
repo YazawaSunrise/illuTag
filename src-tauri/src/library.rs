@@ -166,6 +166,7 @@ pub struct AppState {
     pub gpu_runtime_status: Arc<Mutex<gpu_runtime::GpuRuntimeStatus>>,
     pub clipboard_prepare_state: Arc<Mutex<ClipboardPrepareState>>,
     pub clipboard_copy_busy: Arc<AtomicBool>,
+    pub artist_profile_sync: Arc<artists::ArtistProfileSyncState>,
 }
 
 const CLIPBOARD_PREPARED_CACHE_MAX_BYTES: usize = 192 * 1024 * 1024;
@@ -1301,6 +1302,7 @@ pub fn add_gallery_folder(folder_path: String, state: &AppState) -> Result<Libra
 
     tx.commit()
         .map_err(|error| format!("保存图库索引失败：{error}"))?;
+    artists::ensure_profile_sync(state);
 
     let store = load_store(&conn)?;
     *library = Some(store.clone());
@@ -1344,6 +1346,7 @@ pub fn remove_gallery_folder(
 
     tx.commit()
         .map_err(|error| format!("保存图库索引失败：{error}"))?;
+    artists::ensure_profile_sync(state);
 
     let store = load_store(&conn)?;
     *library = Some(store.clone());

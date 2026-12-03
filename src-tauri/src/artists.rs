@@ -1,12 +1,18 @@
 use super::{
-    open_database, read_app_meta_value, write_app_meta_value, AppState, ACTIVE_GALLERY_IMAGE_WHERE,
+    now_ms, open_database, read_app_meta_value, write_app_meta_value, AppState,
+    ACTIVE_GALLERY_IMAGE_WHERE,
 };
 use regex::{Regex, RegexBuilder};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
+    fs,
+    io::Read,
     path::Path,
+    sync::{Arc, Condvar, Mutex},
+    thread,
+    time::Duration,
 };
 
 const CONFIG_KEY: &str = "artistRecognition";
@@ -14,6 +20,18 @@ pub(super) const DEFAULT_DATETIME_PRESET: &str =
     r"^\d{8}-\d{6}_(?<handle>[A-Za-z0-9_]+)_[A-Za-z0-9-]+$";
 pub(super) const EFFECTIVE_ARTIST_SQL: &str =
     "CASE mode WHEN 'manual' THEN manual_artist_id WHEN 'unknown' THEN NULL ELSE auto_artist_id END";
+
+const AVATAR_DIR_NAME: &str = "artist_avatars";
+const AVATAR_MAX_DIMENSION: u32 = 256;
+const AVATAR_WEBP_QUALITY: f32 = 82.0;
+const AVATAR_MAX_DOWNLOAD_BYTES: u64 = 4 * 1024 * 1024;
+const PROFILE_SYNC_INTERVAL_MS: u64 = 1200;
+const PROFILE_SYNC_MAX_CONSECUTIVE_NETWORK_ERRORS: usize = 3;
+const FXTWITTER_USER_AGENT: &str = "illuTag/1.0.9 (+https://github.com/YazawaSunrise/illuTag)";
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +55,8 @@ pub struct ArtistSettings {
     pub rules: Vec<ArtistRule>,
     #[serde(default)]
     pub repost_handles: Vec<String>,
+    #[serde(default = "default_true")]
+    pub auto_sync_profiles: bool,
 }
 
 impl Default for ArtistSettings {
@@ -48,6 +68,7 @@ impl Default for ArtistSettings {
                 role: RuleRole::Artist,
             }],
             repost_handles: Vec::new(),
+            auto_sync_profiles: true,
         }
     }
 }
@@ -58,6 +79,14 @@ pub struct ArtistAccount {
     pub id: i64,
     pub handle: String,
     pub nickname: Option<String>,
+    #[serde(default)]
+    pub remote_name: Option<String>,
+    #[serde(default)]
+    pub avatar_path: Option<String>,
+    #[serde(default)]
+    pub profile_synced_at: Option<i64>,
+    #[serde(default)]
+    pub profile_sync_status: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -97,6 +126,26 @@ pub struct MarkRepostResult {
     pub detail: ArtistDetail,
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistProfileSyncStatus {
+    pub running: bool,
+    pub paused: bool,
+    pub pause_reason: Option<String>,
+    pub total_artists: usize,
+    pub synced_artists: usize,
+    pub pending_artists: usize,
+    pub last_handle: Option<String>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshArtistProfileResult {
+    pub account: ArtistAccount,
+    pub detail: Option<ArtistDetail>,
+}
+
 #[derive(Clone, Default, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistBackup {
@@ -114,6 +163,46 @@ struct BackupArtistLink {
     mode: String,
 }
 
+type ProfileUpdateCallback = Arc<dyn Fn(&ArtistAccount) + Send + Sync>;
+
+#[derive(Default)]
+struct SyncRuntime {
+    running: bool,
+    paused: bool,
+    pause_reason: Option<String>,
+    priority_queue: VecDeque<i64>,
+    session_failed_ids: HashSet<i64>,
+    consecutive_errors: usize,
+    last_handle: Option<String>,
+    last_error: Option<String>,
+}
+
+#[derive(Default)]
+pub struct ArtistProfileSyncState {
+    runtime: Mutex<SyncRuntime>,
+    condvar: Condvar,
+    on_updated: Mutex<Option<ProfileUpdateCallback>>,
+}
+
+impl ArtistProfileSyncState {
+    pub fn set_update_callback(&self, callback: ProfileUpdateCallback) {
+        if let Ok(mut guard) = self.on_updated.lock() {
+            *guard = Some(callback);
+        }
+    }
+
+    fn notify_updated(&self, account: &ArtistAccount) {
+        let cb = self
+            .on_updated
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().cloned());
+        if let Some(callback) = cb {
+            callback(account);
+        }
+    }
+}
+
 pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
     super::ensure_app_meta_table(conn)?;
     conn.execute_batch(&format!(
@@ -123,6 +212,10 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
            handle_key TEXT NOT NULL,
            handle TEXT NOT NULL,
            nickname TEXT,
+           remote_name TEXT,
+           avatar_file TEXT,
+           profile_synced_at INTEGER,
+           profile_sync_status TEXT NOT NULL DEFAULT 'none',
            UNIQUE(platform, handle_key)
          );
          CREATE TABLE IF NOT EXISTS image_artist_links (
@@ -135,7 +228,45 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
          CREATE INDEX IF NOT EXISTS idx_image_effective_artist
            ON image_artist_links(({EFFECTIVE_ARTIST_SQL}), image_id);"
     ))
-    .map_err(db_error)
+    .map_err(db_error)?;
+
+    let mut existing_cols = HashSet::new();
+    {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(artist_accounts)")
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(db_error)?;
+        for col in rows {
+            existing_cols.insert(col.map_err(db_error)?);
+        }
+    }
+
+    for (name, alter_sql) in [
+        (
+            "remote_name",
+            "ALTER TABLE artist_accounts ADD COLUMN remote_name TEXT",
+        ),
+        (
+            "avatar_file",
+            "ALTER TABLE artist_accounts ADD COLUMN avatar_file TEXT",
+        ),
+        (
+            "profile_synced_at",
+            "ALTER TABLE artist_accounts ADD COLUMN profile_synced_at INTEGER",
+        ),
+        (
+            "profile_sync_status",
+            "ALTER TABLE artist_accounts ADD COLUMN profile_sync_status TEXT NOT NULL DEFAULT 'none'",
+        ),
+    ] {
+        if !existing_cols.contains(name) {
+            conn.execute(alter_sql, []).map_err(db_error)?;
+        }
+    }
+
+    Ok(())
 }
 
 fn db_error(error: rusqlite::Error) -> String {
@@ -165,7 +296,9 @@ pub fn normalize_repost_handles(handles: &[String]) -> Result<Vec<String>, Strin
             continue;
         }
         if !valid_handle(trimmed) {
-            return Err(format!("搬运/来源号“{trimmed}”格式无效，仅支持 1~32 位字母、数字或下划线"));
+            return Err(format!(
+                "搬运/来源号“{trimmed}”格式无效，仅支持 1~32 位字母、数字或下划线"
+            ));
         }
         let key = trimmed.to_ascii_lowercase();
         if seen.insert(key.clone()) {
@@ -201,7 +334,9 @@ fn compile(rules: &[ArtistRule], repost_handles: &[String]) -> Result<CompiledRu
                 .build()
                 .map_err(|err| error(&format!("正则无效（{err}）")))?;
             if !re.capture_names().flatten().any(|name| name == "handle") {
-                return Err(error("正则必须包含命名捕获组 (?<handle>...) 或 (?P<handle>...)"));
+                return Err(error(
+                    "正则必须包含命名捕获组 (?<handle>...) 或 (?P<handle>...)",
+                ));
             }
             Ok((re, rule.role))
         })
@@ -265,6 +400,17 @@ pub fn save_settings(mut config: ArtistSettings, state: &AppState) -> Result<Art
     compile(&config.rules, &config.repost_handles)?;
     let conn = open_database(&state.database_path)?;
     write_settings_to_conn(&conn, &config)?;
+    if config.enabled && config.auto_sync_profiles {
+        if let Ok(mut rt) = state.artist_profile_sync.runtime.lock() {
+            rt.paused = false;
+            rt.pause_reason = None;
+            rt.consecutive_errors = 0;
+            rt.session_failed_ids.clear();
+        }
+        ensure_profile_sync(state);
+    } else {
+        state.artist_profile_sync.condvar.notify_all();
+    }
     Ok(config)
 }
 
@@ -428,19 +574,44 @@ pub fn recognize_library(apply: bool, state: &AppState) -> Result<LibraryRecogni
     }
     result.unique_artists = unique_artist_keys.len();
     tx.commit().map_err(db_error)?;
+    if apply && settings.auto_sync_profiles {
+        ensure_profile_sync(state);
+    }
     Ok(result)
 }
 
-fn account(conn: &Connection, id: Option<i64>) -> Result<Option<ArtistAccount>, String> {
+fn resolve_avatar_path(data_dir: &Path, avatar_file: Option<&str>) -> Option<String> {
+    if data_dir.as_os_str().is_empty() {
+        return None;
+    }
+    let file_name = avatar_file?.trim();
+    if file_name.is_empty() {
+        return None;
+    }
+    let full = data_dir.join(AVATAR_DIR_NAME).join(file_name);
+    full.is_file().then(|| full.to_string_lossy().into_owned())
+}
+
+fn account(
+    conn: &Connection,
+    data_dir: &Path,
+    id: Option<i64>,
+) -> Result<Option<ArtistAccount>, String> {
     let Some(id) = id else { return Ok(None) };
     conn.query_row(
-        "SELECT id, handle, nickname FROM artist_accounts WHERE id = ?1 AND platform = 'x'",
+        "SELECT id, handle, nickname, remote_name, avatar_file, profile_synced_at, profile_sync_status
+         FROM artist_accounts WHERE id = ?1 AND platform = 'x'",
         [id],
         |r| {
+            let avatar_file: Option<String> = r.get(4)?;
             Ok(ArtistAccount {
                 id: r.get(0)?,
                 handle: r.get(1)?,
                 nickname: r.get(2)?,
+                remote_name: r.get(3)?,
+                avatar_path: resolve_avatar_path(data_dir, avatar_file.as_deref()),
+                profile_synced_at: r.get(5)?,
+                profile_sync_status: r.get(6)?,
             })
         },
     )
@@ -465,7 +636,7 @@ fn count_artist_images(conn: &Connection, artist_id: i64) -> Result<usize, Strin
     Ok(count.max(0) as usize)
 }
 
-fn read_detail(conn: &Connection, id: &str) -> Result<ArtistDetail, String> {
+fn read_detail(conn: &Connection, data_dir: &Path, id: &str) -> Result<ArtistDetail, String> {
     let info: Option<(Option<i64>, Option<i64>, String)> = conn
         .query_row(
             &format!(
@@ -477,21 +648,21 @@ fn read_detail(conn: &Connection, id: &str) -> Result<ArtistDetail, String> {
         .optional()
         .map_err(db_error)?;
     let (artist_id, source_id, mode) = info.unwrap_or((None, None, "auto".into()));
-    let artist = account(conn, artist_id)?;
+    let artist = account(conn, data_dir, artist_id)?;
     let artist_image_count = match artist.as_ref() {
         Some(account) => count_artist_images(conn, account.id)?,
         None => 0,
     };
     Ok(ArtistDetail {
         artist,
-        source: account(conn, source_id)?,
+        source: account(conn, data_dir, source_id)?,
         mode,
         artist_image_count,
     })
 }
 
 pub fn detail(id: &str, state: &AppState) -> Result<ArtistDetail, String> {
-    read_detail(&open_database(&state.database_path)?, id)
+    read_detail(&open_database(&state.database_path)?, &state.data_dir, id)
 }
 
 pub fn set_image_artist(
@@ -536,8 +707,15 @@ pub fn set_image_artist(
         let compiled = compile(&config.rules, &config.repost_handles)?;
         update_auto(&tx, id, recognize(&compiled, &name).map(|(h, r, _)| (h, r)))?;
     }
-    let result = read_detail(&tx, id)?;
+    let result = read_detail(&tx, &state.data_dir, id)?;
     tx.commit().map_err(db_error)?;
+    if config.auto_sync_profiles {
+        if let Some(artist) = result.artist.as_ref() {
+            if artist.profile_sync_status.as_deref().unwrap_or("none") == "none" {
+                prioritize_profile_sync(artist.id, state);
+            }
+        }
+    }
     Ok(result)
 }
 
@@ -617,14 +795,669 @@ pub fn mark_account_as_repost(
     )
     .map_err(db_error)?;
 
-    let detail = read_detail(&tx, image_id)?;
+    let detail = read_detail(&tx, &state.data_dir, image_id)?;
     tx.commit().map_err(db_error)?;
     Ok(MarkRepostResult { config, detail })
 }
 
+#[derive(Debug, Deserialize)]
+struct FxTwitterUserResponse {
+    code: Option<i64>,
+    message: Option<String>,
+    user: Option<FxTwitterUser>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FxTwitterUser {
+    name: Option<String>,
+    avatar_url: Option<String>,
+}
+
+#[derive(Debug)]
+enum FxFetchError {
+    NotFound,
+    RateLimited,
+    Network(String),
+}
+
+fn parse_fxtwitter_profile(json_str: &str) -> Result<(Option<String>, Option<String>), FxFetchError> {
+    let parsed: FxTwitterUserResponse = serde_json::from_str(json_str)
+        .map_err(|err| FxFetchError::Network(format!("解析画师资料响应失败：{err}")))?;
+    if matches!(parsed.code, Some(404) | Some(401)) {
+        return Err(FxFetchError::NotFound);
+    }
+    let Some(user) = parsed.user else {
+        if let Some(code) = parsed.code {
+            if code != 200 {
+                return Err(FxFetchError::Network(
+                    parsed
+                        .message
+                        .unwrap_or_else(|| format!("接口返回错误码 {code}")),
+                ));
+            }
+        }
+        return Err(FxFetchError::NotFound);
+    };
+    let remote_name = user
+        .name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let avatar_url = user
+        .avatar_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Ok((remote_name, avatar_url))
+}
+
+fn upgrade_avatar_url(url: &str) -> Option<String> {
+    url.contains("_normal.")
+        .then(|| url.replacen("_normal.", "_400x400.", 1))
+}
+
+fn build_http_client() -> Result<reqwest::blocking::Client, String> {
+    let mut builder = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15));
+    #[cfg(target_os = "windows")]
+    {
+        let has_env_proxy = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+        if !has_env_proxy {
+            if let Some(proxy_url) = read_windows_system_proxy_url() {
+                if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+                    builder = builder.proxy(proxy);
+                }
+            }
+        }
+    }
+    builder
+        .build()
+        .map_err(|error| format!("创建网络客户端失败：{error}"))
+}
+
+#[cfg(target_os = "windows")]
+fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !trimmed.contains('=') {
+        return Some(if trimmed.contains("://") {
+            trimmed.to_string()
+        } else {
+            format!("http://{trimmed}")
+        });
+    }
+    let mut http_entry = None;
+    let mut https_entry = None;
+    let mut socks_entry = None;
+    for part in trimmed.split(';') {
+        let Some((scheme, addr)) = part.split_once('=') else {
+            continue;
+        };
+        let addr = addr.trim();
+        if addr.is_empty() {
+            continue;
+        }
+        match scheme.trim().to_ascii_lowercase().as_str() {
+            "https" => https_entry = Some(format!("http://{addr}")),
+            "http" => http_entry = Some(format!("http://{addr}")),
+            "socks" | "socks5" => socks_entry = Some(format!("socks5://{addr}")),
+            _ => {}
+        }
+    }
+    https_entry.or(http_entry).or(socks_entry)
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_system_proxy_url() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+
+    let enabled_out = std::process::Command::new("reg")
+        .args(["query", KEY, "/v", "ProxyEnable"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !enabled_out.status.success() {
+        return None;
+    }
+    let enabled_text = String::from_utf8_lossy(&enabled_out.stdout);
+    let enabled = enabled_text
+        .lines()
+        .any(|line| line.contains("ProxyEnable") && (line.trim_end().ends_with("0x1") || line.trim_end().ends_with(" 1")));
+    if !enabled {
+        return None;
+    }
+
+    let server_out = std::process::Command::new("reg")
+        .args(["query", KEY, "/v", "ProxyServer"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !server_out.status.success() {
+        return None;
+    }
+    let server_text = String::from_utf8_lossy(&server_out.stdout);
+    let raw_server = server_text
+        .lines()
+        .find(|line| line.contains("ProxyServer"))
+        .and_then(|line| line.split("REG_SZ").nth(1))?;
+    parse_windows_proxy_server(raw_server)
+}
+
+fn fetch_fxtwitter_profile(
+    client: &reqwest::blocking::Client,
+    handle: &str,
+) -> Result<(Option<String>, Option<String>), FxFetchError> {
+    if !valid_handle(handle) {
+        return Err(FxFetchError::NotFound);
+    }
+    let url = format!("https://api.fxtwitter.com/{handle}");
+    let response = client
+        .get(&url)
+        .header("Accept", "application/json")
+        .header("User-Agent", FXTWITTER_USER_AGENT)
+        .send()
+        .map_err(|err| FxFetchError::Network(format!("请求画师资料失败：{err}")))?;
+
+    let status = response.status();
+    if status.as_u16() == 404 {
+        return Err(FxFetchError::NotFound);
+    }
+    if status.as_u16() == 429 {
+        return Err(FxFetchError::RateLimited);
+    }
+    if !status.is_success() {
+        return Err(FxFetchError::Network(format!(
+            "拉取画师资料返回状态 {status}"
+        )));
+    }
+    let body = response
+        .text()
+        .map_err(|err| FxFetchError::Network(format!("读取画师资料响应失败：{err}")))?;
+    parse_fxtwitter_profile(&body)
+}
+
+fn encode_avatar_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut img =
+        image::load_from_memory(bytes).map_err(|err| format!("解码画师头像失败：{err}"))?;
+    if img.width() > AVATAR_MAX_DIMENSION || img.height() > AVATAR_MAX_DIMENSION {
+        img = img.resize(
+            AVATAR_MAX_DIMENSION,
+            AVATAR_MAX_DIMENSION,
+            image::imageops::FilterType::Lanczos3,
+        );
+    }
+    let rgba = img.to_rgba8();
+    let encoder = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height());
+    Ok(encoder.encode(AVATAR_WEBP_QUALITY).to_vec())
+}
+
+fn write_avatar_webp(
+    data_dir: &Path,
+    account_id: i64,
+    webp_bytes: &[u8],
+) -> Result<String, String> {
+    if data_dir.as_os_str().is_empty() {
+        return Err("数据目录未初始化".into());
+    }
+    let dir = data_dir.join(AVATAR_DIR_NAME);
+    fs::create_dir_all(&dir).map_err(|err| format!("创建头像缓存目录失败：{err}"))?;
+    let file_name = format!("{account_id}.webp");
+    let target = dir.join(&file_name);
+    let tmp = dir.join(format!("{account_id}.webp.tmp"));
+    fs::write(&tmp, webp_bytes).map_err(|err| format!("写入头像缓存失败：{err}"))?;
+    if let Err(err) = fs::rename(&tmp, &target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存头像缓存失败：{err}"));
+    }
+    Ok(file_name)
+}
+
+fn download_bytes_limited(
+    client: &reqwest::blocking::Client,
+    url: &str,
+) -> Result<Vec<u8>, String> {
+    let response = client
+        .get(url)
+        .header("User-Agent", FXTWITTER_USER_AGENT)
+        .send()
+        .map_err(|err| format!("下载头像失败：{err}"))?;
+    if !response.status().is_success() {
+        return Err(format!("下载头像返回状态 {}", response.status()));
+    }
+    if let Some(len) = response.content_length() {
+        if len > AVATAR_MAX_DOWNLOAD_BYTES {
+            return Err("头像文件过大".into());
+        }
+    }
+    let mut bytes = Vec::new();
+    let mut limited = response.take(AVATAR_MAX_DOWNLOAD_BYTES + 1);
+    limited
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("读取头像数据失败：{err}"))?;
+    if bytes.len() as u64 > AVATAR_MAX_DOWNLOAD_BYTES {
+        return Err("头像文件过大".into());
+    }
+    Ok(bytes)
+}
+
+fn download_and_save_avatar(
+    client: &reqwest::blocking::Client,
+    data_dir: &Path,
+    account_id: i64,
+    avatar_url: &str,
+) -> Result<String, String> {
+    let bytes = match upgrade_avatar_url(avatar_url) {
+        Some(hd_url) => download_bytes_limited(client, &hd_url)
+            .or_else(|_| download_bytes_limited(client, avatar_url))?,
+        None => download_bytes_limited(client, avatar_url)?,
+    };
+    let webp = encode_avatar_webp(&bytes)?;
+    write_avatar_webp(data_dir, account_id, &webp)
+}
+
+fn save_fetched_profile(
+    conn: &Connection,
+    data_dir: &Path,
+    account_id: i64,
+    remote_name: Option<&str>,
+    avatar_file: Option<&str>,
+    status: &str,
+) -> Result<Option<ArtistAccount>, String> {
+    let now = now_ms();
+    conn.execute(
+        "UPDATE artist_accounts
+         SET remote_name = COALESCE(?2, remote_name),
+             avatar_file = COALESCE(?3, avatar_file),
+             profile_synced_at = ?4,
+             profile_sync_status = ?5
+         WHERE id = ?1 AND platform = 'x'",
+        params![account_id, remote_name, avatar_file, now, status],
+    )
+    .map_err(db_error)?;
+    account(conn, data_dir, Some(account_id))
+}
+
+fn sync_single_artist_in_db(
+    state: &AppState,
+    client: &reqwest::blocking::Client,
+    account_id: i64,
+    handle: &str,
+) -> Result<ArtistAccount, FxFetchError> {
+    match fetch_fxtwitter_profile(client, handle) {
+        Ok((remote_name, avatar_url)) => {
+            let avatar_file = avatar_url.and_then(|url| {
+                if state.data_dir.as_os_str().is_empty() {
+                    None
+                } else {
+                    download_and_save_avatar(client, &state.data_dir, account_id, &url).ok()
+                }
+            });
+            let conn = open_database(&state.database_path).map_err(FxFetchError::Network)?;
+            let updated = save_fetched_profile(
+                &conn,
+                &state.data_dir,
+                account_id,
+                remote_name.as_deref(),
+                avatar_file.as_deref(),
+                "ok",
+            )
+            .map_err(FxFetchError::Network)?
+            .ok_or(FxFetchError::NotFound)?;
+            Ok(updated)
+        }
+        Err(FxFetchError::NotFound) => {
+            if let Ok(conn) = open_database(&state.database_path) {
+                let _ = save_fetched_profile(
+                    &conn,
+                    &state.data_dir,
+                    account_id,
+                    None,
+                    None,
+                    "not_found",
+                );
+            }
+            Err(FxFetchError::NotFound)
+        }
+        Err(other) => Err(other),
+    }
+}
+
+fn query_profile_sync_counts(conn: &Connection) -> Result<(usize, usize), String> {
+    let (total, synced): (i64, i64) = conn
+        .query_row(
+            &format!(
+                "SELECT
+                   COUNT(DISTINCT aa.id),
+                   COUNT(DISTINCT CASE WHEN aa.profile_sync_status IN ('ok', 'not_found') THEN aa.id END)
+                 FROM artist_accounts aa
+                 JOIN image_artist_links ial ON ({EFFECTIVE_ARTIST_SQL}) = aa.id
+                 JOIN images i ON i.id = ial.image_id
+                 WHERE aa.platform = 'x'
+                   AND {ACTIVE_GALLERY_IMAGE_WHERE}
+                   AND COALESCE(i.missing, 0) = 0"
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(db_error)?;
+    Ok((total.max(0) as usize, synced.max(0) as usize))
+}
+
+fn next_pending_artist(
+    conn: &Connection,
+    priority_queue: &mut VecDeque<i64>,
+    session_failed: &HashSet<i64>,
+) -> Result<Option<(i64, String)>, String> {
+    while let Some(candidate_id) = priority_queue.pop_front() {
+        let row: Option<(i64, String)> = conn
+            .query_row(
+                &format!(
+                    "SELECT aa.id, aa.handle
+                     FROM artist_accounts aa
+                     JOIN image_artist_links ial ON ({EFFECTIVE_ARTIST_SQL}) = aa.id
+                     JOIN images i ON i.id = ial.image_id
+                     WHERE aa.id = ?1
+                       AND aa.platform = 'x'
+                       AND aa.profile_sync_status = 'none'
+                       AND {ACTIVE_GALLERY_IMAGE_WHERE}
+                       AND COALESCE(i.missing, 0) = 0
+                     LIMIT 1"
+                ),
+                [candidate_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if row.is_some() {
+            return Ok(row);
+        }
+    }
+
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT aa.id, aa.handle, COUNT(*) AS cnt
+             FROM artist_accounts aa
+             JOIN image_artist_links ial ON ({EFFECTIVE_ARTIST_SQL}) = aa.id
+             JOIN images i ON i.id = ial.image_id
+             WHERE aa.platform = 'x'
+               AND aa.profile_sync_status = 'none'
+               AND {ACTIVE_GALLERY_IMAGE_WHERE}
+               AND COALESCE(i.missing, 0) = 0
+             GROUP BY aa.id
+             ORDER BY cnt DESC, aa.id ASC"
+        ))
+        .map_err(db_error)?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(db_error)?;
+    for row in rows {
+        let (id, handle) = row.map_err(db_error)?;
+        if !session_failed.contains(&id) {
+            return Ok(Some((id, handle)));
+        }
+    }
+    Ok(None)
+}
+
+fn spawn_profile_sync_worker_if_needed(state: &AppState) {
+    let sync = &state.artist_profile_sync;
+    {
+        let Ok(mut rt) = sync.runtime.lock() else {
+            return;
+        };
+        if rt.running || rt.paused {
+            return;
+        }
+        rt.running = true;
+    }
+
+    let worker_state = state.clone();
+    thread::spawn(move || {
+        let client = match build_http_client() {
+            Ok(client) => client,
+            Err(err) => {
+                if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                    rt.running = false;
+                    rt.paused = true;
+                    rt.pause_reason = Some(err.clone());
+                    rt.last_error = Some(err);
+                }
+                return;
+            }
+        };
+
+        loop {
+            let should_continue = open_database(&worker_state.database_path)
+                .ok()
+                .and_then(|conn| read_settings(&conn).ok())
+                .is_some_and(|cfg| cfg.enabled && cfg.auto_sync_profiles);
+            if !should_continue {
+                if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                    rt.running = false;
+                }
+                break;
+            }
+
+            let next_target = {
+                let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() else {
+                    break;
+                };
+                if rt.paused {
+                    rt.running = false;
+                    break;
+                }
+                let Ok(conn) = open_database(&worker_state.database_path) else {
+                    rt.running = false;
+                    break;
+                };
+                let failed_snapshot = rt.session_failed_ids.clone();
+                let target = next_pending_artist(&conn, &mut rt.priority_queue, &failed_snapshot);
+                match target {
+                    Ok(Some((id, handle))) => {
+                        rt.last_handle = Some(handle.clone());
+                        Some((id, handle))
+                    }
+                    Ok(None) => {
+                        rt.running = false;
+                        None
+                    }
+                    Err(err) => {
+                        rt.last_error = Some(err);
+                        rt.running = false;
+                        None
+                    }
+                }
+            };
+
+            let Some((artist_id, handle)) = next_target else {
+                break;
+            };
+
+            match sync_single_artist_in_db(&worker_state, &client, artist_id, &handle) {
+                Ok(updated) => {
+                    if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                        rt.consecutive_errors = 0;
+                        rt.last_error = None;
+                    }
+                    worker_state.artist_profile_sync.notify_updated(&updated);
+                }
+                Err(FxFetchError::NotFound) => {
+                    if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                        rt.consecutive_errors = 0;
+                    }
+                    if let Ok(conn) = open_database(&worker_state.database_path) {
+                        if let Ok(Some(updated)) =
+                            account(&conn, &worker_state.data_dir, Some(artist_id))
+                        {
+                            worker_state.artist_profile_sync.notify_updated(&updated);
+                        }
+                    }
+                }
+                Err(FxFetchError::RateLimited) => {
+                    if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                        rt.paused = true;
+                        rt.running = false;
+                        rt.pause_reason = Some("触发接口限流，已自动暂停，可稍后点击继续".into());
+                        rt.last_error = Some("HTTP 429 限流".into());
+                    }
+                    break;
+                }
+                Err(FxFetchError::Network(msg)) => {
+                    if let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() {
+                        rt.session_failed_ids.insert(artist_id);
+                        rt.consecutive_errors += 1;
+                        rt.last_error = Some(msg);
+                        if rt.consecutive_errors >= PROFILE_SYNC_MAX_CONSECUTIVE_NETWORK_ERRORS {
+                            rt.paused = true;
+                            rt.running = false;
+                            rt.pause_reason = Some(
+                                "网络连接连续失败，已自动暂停（访问 X 通常需要开启系统代理）".into(),
+                            );
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let Ok(mut rt) = worker_state.artist_profile_sync.runtime.lock() else {
+                break;
+            };
+            if rt.paused {
+                rt.running = false;
+                break;
+            }
+            let wait_res = worker_state
+                .artist_profile_sync
+                .condvar
+                .wait_timeout(rt, Duration::from_millis(PROFILE_SYNC_INTERVAL_MS));
+            let Ok((rt_after, _)) = wait_res else {
+                break;
+            };
+            if rt_after.paused {
+                let mut rt_mut = rt_after;
+                rt_mut.running = false;
+                break;
+            }
+        }
+    });
+}
+
+pub fn ensure_profile_sync(state: &AppState) {
+    if state.database_path.as_os_str().is_empty() {
+        return;
+    }
+    let Ok(conn) = open_database(&state.database_path) else {
+        return;
+    };
+    let Ok(cfg) = read_settings(&conn) else {
+        return;
+    };
+    if !cfg.enabled || !cfg.auto_sync_profiles {
+        return;
+    }
+    spawn_profile_sync_worker_if_needed(state);
+}
+
+pub fn start_profile_sync(state: &AppState) -> Result<ArtistProfileSyncStatus, String> {
+    let cfg = settings(state)?;
+    if !cfg.enabled {
+        return Err("请先开启画师识别".into());
+    }
+    if !cfg.auto_sync_profiles {
+        return Err("请先开启自动从 X 同步画师资料".into());
+    }
+    if let Ok(mut rt) = state.artist_profile_sync.runtime.lock() {
+        rt.paused = false;
+        rt.pause_reason = None;
+        rt.consecutive_errors = 0;
+        rt.session_failed_ids.clear();
+        rt.last_error = None;
+    }
+    spawn_profile_sync_worker_if_needed(state);
+    profile_sync_status(state)
+}
+
+pub fn pause_profile_sync(state: &AppState) -> Result<ArtistProfileSyncStatus, String> {
+    if let Ok(mut rt) = state.artist_profile_sync.runtime.lock() {
+        rt.paused = true;
+        rt.pause_reason = Some("已手动暂停".into());
+    }
+    state.artist_profile_sync.condvar.notify_all();
+    profile_sync_status(state)
+}
+
+pub fn prioritize_profile_sync(artist_id: i64, state: &AppState) {
+    if let Ok(mut rt) = state.artist_profile_sync.runtime.lock() {
+        rt.session_failed_ids.remove(&artist_id);
+        rt.priority_queue.retain(|&id| id != artist_id);
+        rt.priority_queue.push_front(artist_id);
+    }
+    ensure_profile_sync(state);
+}
+
+pub fn profile_sync_status(state: &AppState) -> Result<ArtistProfileSyncStatus, String> {
+    let conn = open_database(&state.database_path)?;
+    let (total_artists, synced_artists) = query_profile_sync_counts(&conn)?;
+    let pending_artists = total_artists.saturating_sub(synced_artists);
+    let rt = state
+        .artist_profile_sync
+        .runtime
+        .lock()
+        .map_err(|_| "同步状态被占用".to_string())?;
+    Ok(ArtistProfileSyncStatus {
+        running: rt.running,
+        paused: rt.paused,
+        pause_reason: rt.pause_reason.clone(),
+        total_artists,
+        synced_artists,
+        pending_artists,
+        last_handle: rt.last_handle.clone(),
+        last_error: rt.last_error.clone(),
+    })
+}
+
+pub fn refresh_artist_profile(
+    artist_id: i64,
+    image_id: Option<&str>,
+    state: &AppState,
+) -> Result<RefreshArtistProfileResult, String> {
+    let conn = open_database(&state.database_path)?;
+    if !read_settings(&conn)?.enabled {
+        return Err("请先开启画师识别".into());
+    }
+    let existing = account(&conn, &state.data_dir, Some(artist_id))?.ok_or("画师已不存在")?;
+    drop(conn);
+
+    let client = build_http_client()?;
+    let updated = match sync_single_artist_in_db(state, &client, artist_id, &existing.handle) {
+        Ok(acc) => acc,
+        Err(FxFetchError::NotFound) => {
+            let conn = open_database(&state.database_path)?;
+            account(&conn, &state.data_dir, Some(artist_id))?.ok_or("画师已不存在")?
+        }
+        Err(FxFetchError::RateLimited) => {
+            return Err("请求过于频繁（429），请稍后再试".into());
+        }
+        Err(FxFetchError::Network(err)) => return Err(err),
+    };
+
+    state.artist_profile_sync.notify_updated(&updated);
+    let detail = match image_id {
+        Some(img_id) => Some(detail(img_id, state)?),
+        None => None,
+    };
+    Ok(RefreshArtistProfileResult {
+        account: updated,
+        detail,
+    })
+}
+
 pub(super) fn export_backup(conn: &Connection) -> Result<ArtistBackup, String> {
     let mut accounts = conn
-        .prepare("SELECT id, handle, nickname FROM artist_accounts WHERE platform = 'x'")
+        .prepare("SELECT id, handle, nickname, remote_name FROM artist_accounts WHERE platform = 'x'")
         .map_err(db_error)?;
     let accounts = accounts
         .query_map([], |row| {
@@ -632,6 +1465,10 @@ pub(super) fn export_backup(conn: &Connection) -> Result<ArtistBackup, String> {
                 id: row.get(0)?,
                 handle: row.get(1)?,
                 nickname: row.get(2)?,
+                remote_name: row.get(3)?,
+                avatar_path: None,
+                profile_synced_at: None,
+                profile_sync_status: None,
             })
         })
         .map_err(db_error)?
@@ -671,6 +1508,13 @@ pub(super) fn import_backup(conn: &Connection, backup: &ArtistBackup) -> Result<
             )
             .map_err(db_error)?;
         }
+        if let Some(remote_name) = &existing.remote_name {
+            conn.execute(
+                "UPDATE artist_accounts SET remote_name = COALESCE(NULLIF(remote_name, ''), ?2) WHERE id = ?1",
+                params![id, remote_name],
+            )
+            .map_err(db_error)?;
+        }
     }
     for link in &backup.links {
         let lookup = |id: Option<i64>| id.and_then(|id| accounts.get(&id).copied());
@@ -699,7 +1543,7 @@ mod tests {
     use crate::library::{
         add_gallery_folder, list_gallery_image_ids_for_scope, list_gallery_images_page,
     };
-    use std::{fs, path::PathBuf};
+    use std::{fs, io::Cursor, path::PathBuf};
 
     struct Fixture(PathBuf, AppState);
 
@@ -749,6 +1593,7 @@ mod tests {
                 role,
             }],
             repost_handles: repost_handles.into_iter().map(str::to_string).collect(),
+            auto_sync_profiles: false,
         }
     }
 
@@ -860,6 +1705,151 @@ mod tests {
     }
 
     #[test]
+    fn parses_fxtwitter_profile_upgrades_avatar_and_resizes_webp() {
+        let payload = r#"{
+            "code": 200,
+            "message": "OK",
+            "user": {
+                "screen_name": "tetosigure",
+                "name": "しぐれてと",
+                "avatar_url": "https://pbs.twimg.com/profile_images/1936171403323031552/j5k5Fn24_normal.jpg"
+            }
+        }"#;
+        let (name, avatar_url) = parse_fxtwitter_profile(payload).unwrap();
+        assert_eq!(name.as_deref(), Some("しぐれてと"));
+        let avatar_url = avatar_url.unwrap();
+        assert_eq!(
+            upgrade_avatar_url(&avatar_url).as_deref(),
+            Some("https://pbs.twimg.com/profile_images/1936171403323031552/j5k5Fn24_400x400.jpg")
+        );
+        assert!(matches!(
+            parse_fxtwitter_profile(r#"{"code":404,"message":"User not found"}"#),
+            Err(FxFetchError::NotFound)
+        ));
+
+        let large = image::DynamicImage::ImageRgb8(image::RgbImage::new(512, 512));
+        let mut png_bytes = Vec::new();
+        large
+            .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+            .unwrap();
+        let webp_bytes = encode_avatar_webp(&png_bytes).unwrap();
+        let decoded = image::load_from_memory(&webp_bytes).unwrap();
+        assert!(decoded.width() <= AVATAR_MAX_DIMENSION);
+        assert!(decoded.height() <= AVATAR_MAX_DIMENSION);
+        assert_eq!(decoded.width(), 256);
+    }
+
+    #[test]
+    fn migrates_legacy_artist_table_and_protects_manual_nickname_and_counts() {
+        let fixture = Fixture::new();
+        let state = &fixture.1;
+
+        // Simulate legacy table without the 4 new profile columns.
+        {
+            let conn = Connection::open(&state.database_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE artist_accounts (
+                   id INTEGER PRIMARY KEY,
+                   platform TEXT NOT NULL,
+                   handle_key TEXT NOT NULL,
+                   handle TEXT NOT NULL,
+                   nickname TEXT,
+                   UNIQUE(platform, handle_key)
+                 );
+                 CREATE TABLE images (
+                   id TEXT PRIMARY KEY,
+                   path TEXT NOT NULL,
+                   file_name TEXT NOT NULL,
+                   ext TEXT NOT NULL,
+                   width INTEGER NOT NULL,
+                   height INTEGER NOT NULL,
+                   file_size INTEGER NOT NULL,
+                   modified_at INTEGER NOT NULL,
+                   imported_at INTEGER NOT NULL,
+                   folder_id INTEGER NOT NULL,
+                   source TEXT DEFAULT 'library',
+                   trashed INTEGER DEFAULT 0,
+                   missing INTEGER DEFAULT 0
+                 );
+                 CREATE TABLE image_artist_links (
+                   image_id TEXT PRIMARY KEY,
+                   source_account_id INTEGER,
+                   auto_artist_id INTEGER,
+                   manual_artist_id INTEGER,
+                   mode TEXT NOT NULL DEFAULT 'auto'
+                 );",
+            )
+            .unwrap();
+            migrate(&conn).unwrap();
+            let mut cols = HashSet::new();
+            let mut stmt = conn.prepare("PRAGMA table_info(artist_accounts)").unwrap();
+            for name in stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .unwrap()
+                .flatten()
+            {
+                cols.insert(name);
+            }
+            assert!(cols.contains("remote_name"));
+            assert!(cols.contains("avatar_file"));
+            assert!(cols.contains("profile_synced_at"));
+            assert!(cols.contains("profile_sync_status"));
+        }
+
+        // Now test real DB isolation on a fresh fixture.
+        let fx2 = Fixture::new();
+        let st2 = &fx2.1;
+        save_settings(
+            settings_for(DEFAULT_DATETIME_PRESET, RuleRole::Artist, vec!["repost_acc"]),
+            st2,
+        )
+        .unwrap();
+        let img_artist = fx2.import("a", "20261121-121040_totomoto_illust_HXpdwAUa8AAnobx.jpg");
+        let _img_repost = fx2.import("a", "20261121-121041_repost_acc_HXpdwAUa8AAnoby.jpg");
+
+        let status_before = profile_sync_status(st2).unwrap();
+        assert_eq!(status_before.total_artists, 1);
+        assert_eq!(status_before.synced_artists, 0);
+        assert_eq!(status_before.pending_artists, 1);
+
+        let artist_id = detail(&img_artist, st2).unwrap().artist.unwrap().id;
+        set_nickname(artist_id, "我的中文备注", st2).unwrap();
+
+        let webp = encode_avatar_webp(
+            &fs::read(
+                fx2.0
+                    .join("a")
+                    .join("20261121-121040_totomoto_illust_HXpdwAUa8AAnobx.jpg"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let avatar_file = write_avatar_webp(&st2.data_dir, artist_id, &webp).unwrap();
+        let conn = open_database(&st2.database_path).unwrap();
+        let saved = save_fetched_profile(
+            &conn,
+            &st2.data_dir,
+            artist_id,
+            Some("X Official Name"),
+            Some(&avatar_file),
+            "ok",
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(saved.nickname.as_deref(), Some("我的中文备注"));
+        assert_eq!(saved.remote_name.as_deref(), Some("X Official Name"));
+        assert!(saved.avatar_path.as_deref().is_some_and(|p| Path::new(p).is_file()));
+        assert_eq!(saved.profile_sync_status.as_deref(), Some("ok"));
+
+        let status_after = profile_sync_status(st2).unwrap();
+        assert_eq!(status_after.total_artists, 1);
+        assert_eq!(status_after.synced_artists, 1);
+        assert_eq!(status_after.pending_artists, 0);
+    }
+
+    #[test]
     fn imports_previews_and_preserves_manual_state_and_backup() {
         let fixture = Fixture::new();
         let state = &fixture.1;
@@ -898,6 +1888,7 @@ mod tests {
 
         let reopened = AppState {
             database_path: state.database_path.clone(),
+            data_dir: state.data_dir.clone(),
             ..AppState::default()
         };
         assert_eq!(
@@ -934,7 +1925,11 @@ mod tests {
         let fixture = Fixture::new();
         let state = &fixture.1;
         save_settings(
-            settings_for(r"^@(?<handle>[A-Za-z0-9_]+)(?:$|[ \t].*)", RuleRole::Artist, vec![]),
+            settings_for(
+                r"^@(?<handle>[A-Za-z0-9_]+)(?:$|[ \t].*)",
+                RuleRole::Artist,
+                vec![],
+            ),
             state,
         )
         .unwrap();

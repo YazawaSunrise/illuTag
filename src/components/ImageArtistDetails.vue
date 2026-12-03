@@ -1,23 +1,34 @@
 <script setup lang="ts">
-import { invoke } from '@tauri-apps/api/core'
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import Close from '@icon-park/vue-next/es/icons/Close'
 import Edit from '@icon-park/vue-next/es/icons/Edit'
 import Inbox from '@icon-park/vue-next/es/icons/Inbox'
 import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
 import More from '@icon-park/vue-next/es/icons/More'
 import Plus from '@icon-park/vue-next/es/icons/Plus'
+import Refresh from '@icon-park/vue-next/es/icons/Refresh'
 import Search from '@icon-park/vue-next/es/icons/Search'
 import Switch from '@icon-park/vue-next/es/icons/Switch'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   artistName,
   type ArtistAccount,
   type ArtistConfig,
   type ArtistDetail,
   type MarkRepostResult,
+  type RefreshArtistProfileResult,
 } from '../types/artists'
 
-const props = defineProps<{ imageId: string }>()
+const props = withDefaults(
+  defineProps<{
+    imageId: string
+    autoSyncEnabled?: boolean
+  }>(),
+  {
+    autoSyncEnabled: true,
+  },
+)
 const emit = defineEmits<{
   browse: [account: ArtistAccount]
   changed: [account?: ArtistAccount]
@@ -31,10 +42,13 @@ const menu = ref(false)
 const editor = ref<'artist' | 'nickname' | null>(null)
 const draft = ref('')
 const busy = ref(false)
+const refreshing = ref(false)
+const avatarLoadError = ref(false)
 const error = ref('')
 const input = ref<HTMLInputElement | null>(null)
 
 let request = 0
+let unlistenProfileUpdated: UnlistenFn | null = null
 
 const separateSource = computed(() =>
   detail.value?.source && detail.value.source.id !== detail.value.artist?.id ? detail.value.source : null,
@@ -52,8 +66,57 @@ const avatarBadgeColor = computed(() => {
 const avatarInitial = computed(() => {
   const artist = detail.value?.artist
   if (!artist) return ''
-  const label = artist.nickname?.trim() || artist.handle
+  const label = artist.nickname?.trim() || artist.remoteName?.trim() || artist.handle
   return label.slice(0, 1).toUpperCase()
+})
+
+const avatarSrc = computed(() => {
+  const artist = detail.value?.artist
+  if (!artist?.avatarPath || avatarLoadError.value) return null
+  return `${convertFileSrc(artist.avatarPath)}?v=${artist.profileSyncedAt ?? 0}`
+})
+
+const artistSubtitle = computed(() => {
+  const artist = detail.value?.artist
+  if (!artist) return ''
+  const hasDisplayName = Boolean(artist.nickname?.trim() || artist.remoteName?.trim())
+  const base = hasDisplayName ? `@${artist.handle}` : 'X 画师'
+  if ((artist.profileSyncStatus ?? 'none') === 'none' && props.autoSyncEnabled) {
+    return `${base} · 同步中…`
+  }
+  return base
+})
+
+onMounted(async () => {
+  try {
+    unlistenProfileUpdated = await listen<ArtistAccount>('artist-profile-updated', (event) => {
+      const updated = event.payload
+      if (!detail.value) return
+      let changed = false
+      let nextDetail = detail.value
+      if (detail.value.artist?.id === updated.id) {
+        avatarLoadError.value = false
+        nextDetail = { ...nextDetail, artist: updated }
+        changed = true
+      }
+      if (detail.value.source?.id === updated.id) {
+        nextDetail = { ...nextDetail, source: updated }
+      }
+      detail.value = nextDetail
+      if (changed) {
+        emit('changed', updated)
+      }
+    })
+  } catch {
+    // Non-Tauri environment fallback
+  }
+})
+
+onBeforeUnmount(() => {
+  if (unlistenProfileUpdated) {
+    unlistenProfileUpdated()
+    unlistenProfileUpdated = null
+  }
 })
 
 watch(
@@ -63,10 +126,15 @@ watch(
     detail.value = null
     menu.value = false
     editor.value = null
+    avatarLoadError.value = false
     error.value = ''
     try {
       const result = await invoke<ArtistDetail>('image_artist_detail_command', { imageId: id })
-      if (current === request) detail.value = result
+      if (current !== request) return
+      detail.value = result
+      if (result.artist && (result.artist.profileSyncStatus ?? 'none') === 'none' && props.autoSyncEnabled) {
+        void invoke('prioritize_artist_profile_sync_command', { artistId: result.artist.id }).catch(() => {})
+      }
     } catch (err) {
       if (current === request) error.value = String(err)
     }
@@ -154,6 +222,31 @@ function openX(account: ArtistAccount) {
     await invoke('open_artist_x_profile_command', { handle: account.handle })
   })
 }
+
+async function refreshProfile() {
+  const artist = detail.value?.artist
+  if (!artist || busy.value || refreshing.value) return
+  refreshing.value = true
+  error.value = ''
+  try {
+    const result = await invoke<RefreshArtistProfileResult>('refresh_artist_profile_command', {
+      artistId: artist.id,
+      imageId: props.imageId,
+    })
+    avatarLoadError.value = false
+    if (result.detail) {
+      detail.value = result.detail
+    } else if (detail.value) {
+      detail.value = { ...detail.value, artist: result.account }
+    }
+    menu.value = false
+    emit('changed', result.account)
+  } catch (err) {
+    error.value = String(err)
+  } finally {
+    refreshing.value = false
+  }
+}
 </script>
 
 <template>
@@ -161,15 +254,28 @@ function openX(account: ArtistAccount) {
     <!-- 状态 1 & 2：已关联画师（可选附带独立来源账号） -->
     <div v-if="detail?.artist" class="artist-card__box">
       <div class="artist-card__header">
-        <div class="artist-card__avatar" :style="{ background: avatarBadgeColor }" aria-hidden="true">
-          {{ avatarInitial }}
+        <div
+          class="artist-card__avatar"
+          :class="{ 'has-image': Boolean(avatarSrc) }"
+          :style="avatarSrc ? undefined : { background: avatarBadgeColor }"
+          aria-hidden="true"
+        >
+          <img
+            v-if="avatarSrc"
+            :src="avatarSrc"
+            alt=""
+            class="artist-card__avatar-img"
+            draggable="false"
+            @error="avatarLoadError = true"
+          />
+          <template v-else>{{ avatarInitial }}</template>
         </div>
         <div class="artist-card__identity">
           <div class="artist-card__name" :title="artistName(detail.artist)">
             {{ artistName(detail.artist) }}
           </div>
           <div class="artist-card__sub">
-            {{ detail.artist.nickname?.trim() ? `@${detail.artist.handle}` : 'X 画师' }}
+            {{ artistSubtitle }}
           </div>
         </div>
         <button
@@ -226,6 +332,10 @@ function openX(account: ArtistAccount) {
 
       <!-- 展开的更多操作菜单 -->
       <div v-if="menu" class="artist-card__menu">
+        <button type="button" :disabled="busy || refreshing" @click="refreshProfile()">
+          <Refresh theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <span>{{ refreshing ? '正在刷新 X 资料…' : '刷新 X 资料' }}</span>
+        </button>
         <button type="button" :disabled="busy" @click="begin('nickname')">
           <Edit theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>编辑本地昵称（全部作品生效）</span>
@@ -363,11 +473,23 @@ function openX(account: ArtistAccount) {
   height: 36px;
   flex: 0 0 36px;
   border-radius: 8px;
+  overflow: hidden;
   display: grid;
   place-items: center;
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;
+}
+
+.artist-card__avatar.has-image {
+  background: var(--illu-surface-3);
+}
+
+.artist-card__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .artist-card__identity {

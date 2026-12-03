@@ -906,7 +906,11 @@ async function applyLargeLibrarySearchResultImageIds(imageIds: string[] | null) 
 async function refreshArtistSettings() {
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    onArtistSettingsSaved(await invoke<ArtistConfig>('artist_settings_command'))
+    const config = await invoke<ArtistConfig>('artist_settings_command')
+    onArtistSettingsSaved(config)
+    if (config.enabled && config.autoSyncProfiles) {
+      void invoke('ensure_artist_profile_sync_command').catch(() => {})
+    }
   } catch (error) {
     errorText.value = formatError(error)
   }
@@ -931,7 +935,11 @@ function leaveArtistGallery() {
 }
 
 function onArtistAssignmentChanged(renamed?: ArtistAccount) {
-  if (renamed && renamed.id === activeArtist.value?.id) activeArtist.value = renamed
+  const currentId = activeArtist.value?.id
+  if (renamed && renamed.id === currentId) {
+    activeArtist.value = renamed
+    return
+  }
   if (activeArtist.value) {
     clearAllSearchInputs()
     if (!isGalleryPageLoading.value) void loadGalleryImagePage(0, 'replace')
@@ -2213,11 +2221,23 @@ async function selectDataDirectory() {
   }
 }
 
+let unlistenArtistProfileUpdated: (() => void) | null = null
+
 onMounted(async () => {
   const mountedStart = performance.now()
   console.info(`[startup-prof] App.vue onMounted_start_ms=${mountedStart.toFixed(1)}`)
   initAppSettingsFromStorage()
   void refreshArtistSettings()
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    unlistenArtistProfileUpdated = await listen<ArtistAccount>('artist-profile-updated', (event) => {
+      if (activeArtist.value?.id === event.payload.id) {
+        activeArtist.value = event.payload
+      }
+    })
+  } catch {
+    // Non-Tauri environment fallback
+  }
   void refreshGpuRuntimeStatus().catch(() => {})
   expandedReferenceBoardFolderIds.value = readStoredIdSet(expandedReferenceBoardFolderIdsStorageKey)
   previewReferenceBoardIds.value = readStoredIdSet(previewReferenceBoardIdsStorageKey)
@@ -2348,6 +2368,10 @@ async function runOneClickScan() {
 }
 
 onUnmounted(() => {
+  if (unlistenArtistProfileUpdated) {
+    unlistenArtistProfileUpdated()
+    unlistenArtistProfileUpdated = null
+  }
   saveBoardViewState(activeReferenceBoardId.value, true)
   setLastActiveBoardId(activeReferenceBoardId.value, true)
   if (referenceBoardMemoryPersistTimer.value !== null) {
@@ -5813,6 +5837,7 @@ console.info(
                       v-if="artistConfig?.enabled"
                       :key="activeImageDetail.id"
                       :image-id="activeImageDetail.id"
+                      :auto-sync-enabled="artistConfig?.autoSyncProfiles ?? true"
                       @browse="showArtistGallery"
                       @changed="onArtistAssignmentChanged"
                       @config-updated="onArtistSettingsSaved"

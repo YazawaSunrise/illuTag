@@ -78,7 +78,7 @@ use std::{
     time::{Duration, Instant},
 };
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, PhysicalPosition, PhysicalSize, Position, Size, State, WebviewWindow, WindowEvent};
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size, State, WebviewWindow, WindowEvent};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1533,6 +1533,51 @@ fn open_artist_x_profile_command(handle: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn artist_profile_sync_status_command(
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistProfileSyncStatus, String> {
+    illutag_core::library::artists::profile_sync_status(&state)
+}
+
+#[tauri::command]
+fn ensure_artist_profile_sync_command(state: State<AppState>) {
+    illutag_core::library::artists::ensure_profile_sync(&state);
+}
+
+#[tauri::command]
+fn start_artist_profile_sync_command(
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistProfileSyncStatus, String> {
+    illutag_core::library::artists::start_profile_sync(&state)
+}
+
+#[tauri::command]
+fn pause_artist_profile_sync_command(
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistProfileSyncStatus, String> {
+    illutag_core::library::artists::pause_profile_sync(&state)
+}
+
+#[tauri::command]
+fn prioritize_artist_profile_sync_command(artist_id: i64, state: State<AppState>) {
+    illutag_core::library::artists::prioritize_profile_sync(artist_id, &state);
+}
+
+#[tauri::command]
+async fn refresh_artist_profile_command(
+    artist_id: i64,
+    image_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<illutag_core::library::artists::RefreshArtistProfileResult, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        illutag_core::library::artists::refresh_artist_profile(artist_id, image_id.as_deref(), &state)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn open_external_url_command(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     let allowed = trimmed.starts_with("https://github.com/YazawaSunrise/illuTag")
@@ -1728,7 +1773,14 @@ fn main() {
                 gpu_runtime_status: Arc::new(Mutex::new(Default::default())),
                 clipboard_prepare_state: Arc::new(Mutex::new(Default::default())),
                 clipboard_copy_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                artist_profile_sync: Arc::new(Default::default()),
             };
+            let app_handle = app.handle().clone();
+            app_state
+                .artist_profile_sync
+                .set_update_callback(Arc::new(move |account| {
+                    let _ = app_handle.emit("artist-profile-updated", account);
+                }));
             app.manage(app_state);
 
             Ok(())
@@ -1873,6 +1925,12 @@ fn main() {
             set_artist_nickname_command,
             mark_account_as_repost_command,
             open_artist_x_profile_command,
+            artist_profile_sync_status_command,
+            ensure_artist_profile_sync_command,
+            start_artist_profile_sync_command,
+            pause_artist_profile_sync_command,
+            prioritize_artist_profile_sync_command,
+            refresh_artist_profile_command,
             window_close_command
         ])
         .run(tauri::generate_context!())
