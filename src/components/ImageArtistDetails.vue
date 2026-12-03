@@ -2,10 +2,10 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import Close from '@icon-park/vue-next/es/icons/Close'
+import Down from '@icon-park/vue-next/es/icons/Down'
 import Edit from '@icon-park/vue-next/es/icons/Edit'
 import Inbox from '@icon-park/vue-next/es/icons/Inbox'
 import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
-import More from '@icon-park/vue-next/es/icons/More'
 import Plus from '@icon-park/vue-next/es/icons/Plus'
 import Refresh from '@icon-park/vue-next/es/icons/Refresh'
 import Search from '@icon-park/vue-next/es/icons/Search'
@@ -155,9 +155,17 @@ async function run(action: () => Promise<void>) {
   }
 }
 
+function toggleMenu() {
+  if (menu.value) {
+    menu.value = false
+    editor.value = null
+    return
+  }
+  menu.value = true
+}
+
 async function begin(kind: 'artist' | 'nickname') {
   editor.value = kind
-  menu.value = false
   draft.value = kind === 'nickname' ? detail.value?.artist?.nickname ?? '' : detail.value?.artist?.handle ?? ''
   await nextTick()
   input.value?.focus()
@@ -239,7 +247,6 @@ async function refreshProfile() {
     } else if (detail.value) {
       detail.value = { ...detail.value, artist: result.account }
     }
-    menu.value = false
     emit('changed', result.account)
   } catch (err) {
     error.value = String(err)
@@ -281,13 +288,21 @@ async function refreshProfile() {
         <button
           type="button"
           class="artist-card__icon-btn"
-          title="画师选项"
-          aria-label="画师选项"
+          :class="{ 'is-open': menu }"
+          :title="menu ? '收起画师选项' : '展开画师选项'"
+          :aria-label="menu ? '收起画师选项' : '展开画师选项'"
           :aria-expanded="menu"
           :disabled="busy"
-          @click="menu = !menu"
+          @click="toggleMenu()"
         >
-          <More theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Down
+            class="artist-card__toggle-chevron"
+            theme="outline"
+            :size="17"
+            :stroke-width="3"
+            :fill="['currentColor']"
+            aria-hidden="true"
+          />
         </button>
       </div>
 
@@ -336,11 +351,11 @@ async function refreshProfile() {
           <Refresh theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>{{ refreshing ? '正在刷新 X 资料…' : '刷新 X 资料' }}</span>
         </button>
-        <button type="button" :disabled="busy" @click="begin('nickname')">
+        <button type="button" :class="{ 'is-active': editor === 'nickname' }" :disabled="busy" @click="begin('nickname')">
           <Edit theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>编辑本地昵称（全部作品生效）</span>
         </button>
-        <button type="button" :disabled="busy" @click="begin('artist')">
+        <button type="button" :class="{ 'is-active': editor === 'artist' }" :disabled="busy" @click="begin('artist')">
           <Switch theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>更改这张图的画师 ID</span>
         </button>
@@ -516,9 +531,9 @@ async function refreshProfile() {
 }
 
 .artist-card__icon-btn {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   padding: 0;
   border: 0;
   border-radius: 7px;
@@ -528,11 +543,29 @@ async function refreshProfile() {
   display: grid;
   place-items: center;
   cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
 }
 
 .artist-card__icon-btn:hover {
   opacity: 1;
   background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.artist-card__icon-btn.is-open {
+  opacity: 1;
+  background: var(--illu-accent-soft);
+  color: var(--illu-accent-text);
+}
+
+.artist-card__toggle-chevron {
+  transition: transform 160ms ease;
+}
+
+.artist-card__icon-btn.is-open .artist-card__toggle-chevron {
+  transform: rotate(180deg);
 }
 
 .artist-card__actions {
@@ -636,6 +669,12 @@ async function refreshProfile() {
 
 .artist-card__menu button:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.artist-card__menu button.is-active {
+  background: var(--illu-accent-soft);
+  color: var(--illu-accent-text);
+  font-weight: 500;
 }
 
 .artist-card__menu button.is-warn {

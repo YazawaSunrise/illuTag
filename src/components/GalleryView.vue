@@ -301,7 +301,7 @@ function onSearchHotspotDragHover(event: DragEvent) {
 }
 
 function isTargetInsideSearch(target: EventTarget | null) {
-  return target instanceof HTMLElement && Boolean(target.closest('.gallery-search'))
+  return target instanceof Element && Boolean(target.closest('.gallery-search'))
 }
 
 function dismissSearchFocus() {
@@ -316,6 +316,9 @@ function dismissSearchFocus() {
 function onGalleryPointerDownCapture(event: PointerEvent) {
   if (props.isSearchFocused && !isTargetInsideSearch(event.target)) {
     dismissSearchFocus()
+    if (isTargetInsideBatchActions(event.target)) {
+      return
+    }
     suppressOutsideClickOnce.value = true
     event.preventDefault()
     event.stopPropagation()
@@ -334,7 +337,7 @@ function clearBatchSweep() {
 }
 
 function isTargetInsideBatchActions(target: EventTarget | null) {
-  return target instanceof HTMLElement && Boolean(target.closest('.gallery-batch-actions'))
+  return target instanceof Element && Boolean(target.closest('.gallery-batch-actions'))
 }
 
 function imageIdFromPoint(clientX: number, clientY: number) {

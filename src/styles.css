@@ -2322,6 +2322,8 @@ button {
   display: inline-grid;
   width: 36px;
   height: 36px;
+  padding: 0;
+  line-height: 0;
   place-items: center;
   margin-left: 2px;
   border: 1px solid var(--illu-danger-border);
@@ -5840,4 +5842,15 @@ textarea.folder-input {
 .image-detail-modal__dialog-layer--top {
   position: fixed;
   z-index: 35;
+}
+
+.i-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.i-icon svg {
+  display: block;
 }
