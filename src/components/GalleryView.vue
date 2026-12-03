@@ -3,6 +3,7 @@ import LoadingOne from '@icon-park/vue-next/es/icons/LoadingOne'
 import Search from '@icon-park/vue-next/es/icons/Search'
 import CircleDoubleUp from '@icon-park/vue-next/es/icons/CircleDoubleUp'
 import AppSwitch from '@icon-park/vue-next/es/icons/AppSwitch'
+import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SegmentedMasonry from './SegmentedMasonry.vue'
 import type { GalleryLayoutItem } from '../types/gallery'
@@ -59,9 +60,11 @@ const props = defineProps<{
   searchConfidenceMax: number
   searchRunning: boolean
   searchError: string
+  externalImageDeviceNotice: string
   galleryBrowseMode: GalleryBrowseMode
   isLoading: boolean
   largeLibraryMode: boolean
+  artistScopeName: string
   galleryLoadedImageCount: number
   galleryTotalImageCount: number
   canLoadMoreGalleryImages: boolean
@@ -900,6 +903,9 @@ function onSearchWheel(event: WheelEvent) {
               </button>
             </div>
           </div>
+          <div v-if="externalImageDeviceNotice && searchMode === 'image'" class="gallery-search__status" role="status">
+            {{ externalImageDeviceNotice }}
+          </div>
           <div v-if="false" class="gallery-search__image-query-shell" @contextmenu.prevent="pasteExternalImageAndSearch">
             <div v-if="!externalImageQueryPreviewUrl" class="gallery-search__image-query gallery-search__image-query--empty">
               <div class="gallery-search__image-query-empty-icon">
@@ -1079,7 +1085,14 @@ function onSearchWheel(event: WheelEvent) {
       </div>
     </div>
 
-    <div v-if="showUnclassifiedToggle" class="gallery-unclassified-toggle-row">
+    <div v-if="artistScopeName" class="gallery-unclassified-toggle-row">
+      <button type="button" class="gallery-unclassified-toggle gallery-artist-scope"
+        title="退出画师作品筛选" aria-label="退出画师作品筛选" @click="handlers.leaveArtistGallery()">
+        <span>{{ artistScopeName }} 的作品</span>
+        <CloseSmall :size="14" />
+      </button>
+    </div>
+    <div v-else-if="showUnclassifiedToggle" class="gallery-unclassified-toggle-row">
       <button type="button" class="gallery-unclassified-toggle" @click="handlers.toggleActiveFolderUnclassifiedOnly()">
         {{ isUnclassifiedOnly ? '返回' : '有未归类的图片' }}
       </button>
@@ -1149,3 +1162,8 @@ function onSearchWheel(event: WheelEvent) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.gallery-artist-scope { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.gallery-artist-scope span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

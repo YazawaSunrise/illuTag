@@ -1,7 +1,10 @@
 import argparse
 import csv
+from contextlib import redirect_stdout
 import json
 import os
+from pathlib import Path
+from runpy import run_path
 import sys
 import time
 
@@ -28,14 +31,42 @@ def parse_args():
     parser.add_argument("--model", required=True, help="model.onnx path")
     parser.add_argument("--tags", required=True, help="selected_tags.csv path")
     parser.add_argument("--provider", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--report-device", action="store_true")
+    parser.add_argument("--profile-prefix", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
-def pick_providers(provider: str):
-    available = ort.get_available_providers()
-    if provider == "cuda" and "CUDAExecutionProvider" in available:
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return ["CPUExecutionProvider"]
+def create_session(model, provider, profile_prefix=None):
+    options = ort.SessionOptions()
+    if profile_prefix:
+        options.enable_profiling = True
+        options.profile_file_prefix = profile_prefix
+    providers = ["CPUExecutionProvider"]
+    with redirect_stdout(sys.stderr):
+        if provider == "cuda":
+            if "CUDAExecutionProvider" not in ort.get_available_providers():
+                raise RuntimeError("ONNX Runtime 未提供 CUDA")
+            run_path(str(Path(__file__).with_name("gpu_runtime.py")))["configure_cuda_dlls"](ort)
+            providers.insert(0, ("CUDAExecutionProvider", {
+                "use_tf32": "0",
+                "cudnn_conv_algo_search": "HEURISTIC",
+            }))
+        session = ort.InferenceSession(model, sess_options=options, providers=providers)
+    if provider == "cuda" and session.get_providers()[0] != "CUDAExecutionProvider":
+        raise RuntimeError("CUDA 未启用，请检查 CUDA/cuDNN 运行库")
+    session.disable_fallback()
+    return session
+
+
+def is_cuda_execution_error(error):
+    message = str(error).lower()
+    return type(error).__name__ == "EPFail" or any(
+        marker in message for marker in ("cuda", "cudnn", "cublas", "cufft")
+    )
+
+
+def short_error(error):
+    return " ".join(str(error).split())[:180]
 
 
 def load_tags(csv_path):
@@ -90,9 +121,15 @@ def main():
     if not os.path.isfile(args.tags):
         raise RuntimeError(f"selected_tags.csv not found: {args.tags}")
 
-    providers = pick_providers(args.provider)
     tags = load_tags(args.tags)
-    session = ort.InferenceSession(args.model, providers=providers)
+    actual_device = args.provider
+    fallback_reason = None
+    try:
+        session = create_session(args.model, actual_device, args.profile_prefix)
+    except Exception as error:
+        if actual_device != "cuda":
+            raise
+        raise RuntimeError(f"CUDA 初始化失败：{short_error(error)}") from error
     input_info = session.get_inputs()[0]
     output_info = session.get_outputs()[0]
     input_name = input_info.name
@@ -102,6 +139,12 @@ def main():
         raise RuntimeError(f"Unexpected input shape: {shape}")
     input_height = int(shape[1]) if isinstance(shape[1], int) else 448
     input_width = int(shape[2]) if isinstance(shape[2], int) else 448
+    if args.report_device:
+        print(json.dumps({
+            "requestedDevice": args.provider,
+            "actualDevice": actual_device,
+            "fallbackReason": fallback_reason,
+        }, ensure_ascii=False), flush=True)
 
     for line in sys.stdin:
         line = line.strip()
@@ -131,7 +174,16 @@ def main():
             preprocess_ms = (time.perf_counter() - p0) * 1000.0
 
             i0 = time.perf_counter()
-            outputs = session.run([output_name], {input_name: tensor})
+            try:
+                outputs = session.run([output_name], {input_name: tensor})
+            except Exception as error:
+                if actual_device != "cuda" or not is_cuda_execution_error(error):
+                    raise
+                actual_device = "cpu"
+                fallback_reason = f"CUDA 推理失败：{short_error(error)}"
+                session = None
+                session = create_session(args.model, actual_device, args.profile_prefix)
+                outputs = session.run([output_name], {input_name: tensor})
             inference_ms = (time.perf_counter() - i0) * 1000.0
 
             s0 = time.perf_counter()
@@ -180,6 +232,8 @@ def main():
                         "inferenceMs": inference_ms,
                         "postprocessMs": postprocess_ms,
                         "totalMs": total_ms,
+                        "actualDevice": actual_device,
+                        "fallbackReason": fallback_reason,
                     },
                     ensure_ascii=False,
                 ),
@@ -194,11 +248,17 @@ def main():
             )
             print(
                 json.dumps(
-                    {"error": str(error), "imageId": image_id, "totalMs": total_ms},
+                    {
+                        "error": str(error), "imageId": image_id, "totalMs": total_ms,
+                        "actualDevice": actual_device, "fallbackReason": fallback_reason,
+                    },
                     ensure_ascii=False,
                 ),
                 flush=True,
             )
+
+    if args.profile_prefix and session is not None:
+        session.end_profiling()
 
 
 if __name__ == "__main__":

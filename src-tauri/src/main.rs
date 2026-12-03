@@ -15,7 +15,6 @@ use illutag_core::library::{
     search_gallery_image_ids_by_natural_language,
     start_natural_language_scan,
     stop_natural_language_scan,
-    warmup_clip_vector_cache,
     copy_image_to_system_clipboard,
     prepare_image_clipboard_payload,
     start_thumbnail_generation,
@@ -64,10 +63,10 @@ use illutag_core::library::{
     reorder_reference_board_folder, reorder_user_folder, rename_user_folder, update_reference_board_item_layout,
     bring_reference_board_item_to_front, start_scan_all_folders_collect_only, start_scan_all_folders_with_tagging, start_tag_pending_images_only, test_wd_swinv2_tagger,
     AppState, AtmosphereGenerationProgress, BackupPathMapping, BackgroundScanProgress, BackgroundScanStatus, BatchSupplementTagInput, BatchSystemTrashResult, ClipboardWriteResult, ColorSignatureGenerationProgress, DataMigrationBackupInspection, DevFakeGalleryOptions, DevSmallFileSetOptions, DevStressToolResult, GalleryImagePage, GallerySearchFilters, ImageAutoTagSummary, ImageBytes, ImageUserTagSummary, KnownAutoTagSuggestion, LibraryStore, NaturalLanguageScanProgress, NaturalLanguageScanStatus, OrganizedExportManifest, ReferenceBoardPasteImageInput, StartupCleanupStatus, TagManagementState, ThumbnailGenerationProgress,
-    WdTaggerTestResult,
+    ClipImageDeviceStatus, InferenceDevice, WdTaggerDevice, WdTaggerTestResult,
 };
+use illutag_core::data_directory::{self, normalize_windows_path_for_shell};
 use std::{
-    collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
     process::Command,
@@ -79,35 +78,14 @@ use std::{
     time::{Duration, Instant},
 };
 use serde::{Deserialize, Serialize};
-use rusqlite::{params, Connection};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, Position, Size, State, WebviewWindow, WindowEvent};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DataDirectoryInfo {
     data_dir: String,
-    using_fallback: bool,
     fallback_message: Option<String>,
     legacy_data_dir: Option<String>,
-    legacy_database_detected: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct PortableConfig {
-    data_dir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DataDirectoryMigrationResult {
-    source_dir: String,
-    target_dir: String,
-    config_path: String,
-    copied_files: u64,
-    copied_bytes: u64,
-    restart_required: bool,
-    message: String,
 }
 
 #[tauri::command]
@@ -123,20 +101,32 @@ fn list_library(state: State<AppState>) -> Result<LibraryStore, String> {
 }
 
 #[tauri::command]
-fn data_directory_info_command(state: State<AppState>) -> Result<DataDirectoryInfo, String> {
-    let legacy_data_dir = state.legacy_data_dir.as_ref().map(|path| path.to_string_lossy().to_string());
-    let legacy_database_detected = state
-        .legacy_data_dir
-        .as_ref()
-        .map(|path| path.join("illutag.sqlite").is_file())
-        .unwrap_or(false);
+async fn data_directory_info_command(state: State<'_, AppState>) -> Result<DataDirectoryInfo, String> {
+    let file_name = state.database_path.file_name().and_then(|name| name.to_str()).ok_or("无法确定数据库文件名")?;
+    let current = state.data_dir.clone();
+    let legacy = state.legacy_data_dir.clone();
+    let file_name = file_name.to_owned();
+    let legacy_data_dir = tauri::async_runtime::spawn_blocking(move || {
+        legacy.as_deref()
+            .and_then(|path| data_directory::available_legacy_dir(&current, path, &file_name))
+            .map(|path| data_directory::display_path(&path))
+    }).await.map_err(|error| error.to_string())?;
     Ok(DataDirectoryInfo {
-        data_dir: state.data_dir.to_string_lossy().to_string(),
-        using_fallback: state.data_dir_fallback_message.is_some(),
+        data_dir: data_directory::display_path(&state.data_dir),
         fallback_message: state.data_dir_fallback_message.clone(),
         legacy_data_dir,
-        legacy_database_detected,
     })
+}
+
+#[tauri::command]
+async fn select_data_directory_command(target_dir: PathBuf, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let current = state.data_dir.clone();
+    let file_name = state.database_path.file_name().and_then(|name| name.to_str())
+        .ok_or("无法确定数据库文件名")?.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        data_directory::select_directory(&exe_dir()?, &current, &file_name, &target_dir)
+            .map(|path| path.as_deref().map(data_directory::display_path))
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -345,8 +335,11 @@ fn test_wd_swinv2_tagger_command(
 }
 
 #[tauri::command]
-fn start_scan_all_folders_with_tagging_command(state: State<AppState>) -> Result<bool, String> {
-    start_scan_all_folders_with_tagging(&state)
+fn start_scan_all_folders_with_tagging_command(
+    device: Option<WdTaggerDevice>,
+    state: State<AppState>,
+) -> Result<bool, String> {
+    start_scan_all_folders_with_tagging(&state, device.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -355,8 +348,11 @@ fn start_scan_all_folders_collect_only_command(state: State<AppState>) -> Result
 }
 
 #[tauri::command]
-fn start_tag_pending_images_only_command(state: State<AppState>) -> Result<bool, String> {
-    start_tag_pending_images_only(&state)
+fn start_tag_pending_images_only_command(
+    device: Option<WdTaggerDevice>,
+    state: State<AppState>,
+) -> Result<bool, String> {
+    start_tag_pending_images_only(&state, device.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -385,8 +381,11 @@ fn stop_background_scan_command(state: State<AppState>) -> Result<bool, String> 
 }
 
 #[tauri::command]
-fn start_natural_language_scan_command(state: State<AppState>) -> Result<bool, String> {
-    start_natural_language_scan(&state)
+fn start_natural_language_scan_command(
+    device: Option<InferenceDevice>,
+    state: State<AppState>,
+) -> Result<bool, String> {
+    start_natural_language_scan(&state, device.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -692,16 +691,32 @@ fn search_gallery_image_ids_command(
 }
 
 #[tauri::command]
-fn search_gallery_image_ids_by_natural_language_command(
+async fn search_gallery_image_ids_by_natural_language_command(
     query: String,
     candidate_image_ids: Option<Vec<String>>,
-    state: State<AppState>,
+    state: State<'_, AppState>,
 ) -> Result<Vec<String>, String> {
-    search_gallery_image_ids_by_natural_language(query, candidate_image_ids, &state)
+    let app_state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        search_gallery_image_ids_by_natural_language(query, candidate_image_ids, &app_state)
+    })
+    .await
+    .map_err(|error| format!("自然语言搜索任务失败：{error}"))?
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ExternalImageSearchResult {
+    Ids(Vec<String>),
+    WithDevice {
+        ids: Vec<String>,
+        #[serde(rename = "imageDevice")]
+        image_device: Option<ClipImageDeviceStatus>,
+    },
 }
 
 #[tauri::command]
-fn search_gallery_image_ids_by_external_image_command(
+async fn search_gallery_image_ids_by_external_image_command(
     image_path: Option<String>,
     image_url: Option<String>,
     image_bytes: Option<Vec<u8>>,
@@ -709,18 +724,33 @@ fn search_gallery_image_ids_by_external_image_command(
     search_type: Option<String>,
     candidate_image_ids: Option<Vec<String>>,
     limit: Option<usize>,
-    state: State<AppState>,
-) -> Result<Vec<String>, String> {
-    search_gallery_image_ids_by_external_image(
-        image_path,
-        image_url,
-        image_bytes,
-        image_base64,
-        search_type,
-        candidate_image_ids,
-        limit,
-        &state,
-    )
+    device: Option<InferenceDevice>,
+    report_device: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<ExternalImageSearchResult, String> {
+    let app_state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut status = ClipImageDeviceStatus::new(device.unwrap_or_default());
+        let ids = search_gallery_image_ids_by_external_image(
+            image_path,
+            image_url,
+            image_bytes,
+            image_base64,
+            search_type,
+            candidate_image_ids,
+            limit,
+            &mut status,
+            &app_state,
+        )?;
+        if report_device.unwrap_or(false) {
+            let image_device = status.actual_device.is_some().then_some(status);
+            Ok(ExternalImageSearchResult::WithDevice { ids, image_device })
+        } else {
+            Ok(ExternalImageSearchResult::Ids(ids))
+        }
+    })
+    .await
+    .map_err(|error| format!("以图搜图任务失败：{error}"))?
 }
 
 #[tauri::command]
@@ -1105,7 +1135,6 @@ struct WindowMemoryState {
 }
 
 const WINDOW_MEMORY_FILE_NAME: &str = "window-state.json";
-const PORTABLE_CONFIG_FILE_NAME: &str = "illutag.portable.json";
 const WINDOW_STATE_SAVE_DEBOUNCE_MS: u64 = 350;
 
 fn capture_window_memory_state(window: &WebviewWindow) -> Result<WindowMemoryState, String> {
@@ -1422,6 +1451,62 @@ fn reveal_file_path_in_file_manager_command(source_path: String) -> Result<(), S
 }
 
 #[tauri::command]
+fn artist_settings_command(state: State<AppState>) -> Result<illutag_core::library::artists::ArtistSettings, String> {
+    illutag_core::library::artists::settings(&state)
+}
+
+#[tauri::command]
+fn save_artist_settings_command(
+    config: illutag_core::library::artists::ArtistSettings,
+    state: State<AppState>,
+) -> Result<(), String> {
+    illutag_core::library::artists::save_settings(config, &state)
+}
+
+#[tauri::command]
+async fn preview_artist_samples_command(
+    rules: Vec<illutag_core::library::artists::ArtistRule>, names: String,
+) -> Result<Vec<illutag_core::library::artists::SampleMatch>, String> {
+    tauri::async_runtime::spawn_blocking(move ||
+        illutag_core::library::artists::preview_samples(rules, names)
+    ).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn recognize_library_artists_command(
+    apply: bool, state: State<'_, AppState>,
+) -> Result<illutag_core::library::artists::LibraryRecognition, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move ||
+        illutag_core::library::artists::recognize_library(apply, &state)
+    ).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn image_artist_detail_command(
+    image_id: String, state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistDetail, String> {
+    illutag_core::library::artists::detail(&image_id, &state)
+}
+
+#[tauri::command]
+fn set_image_artist_command(
+    image_id: String, mode: String, handle: Option<String>, state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistDetail, String> {
+    illutag_core::library::artists::set_image_artist(&image_id, &mode, handle.as_deref(), &state)
+}
+
+#[tauri::command]
+fn set_artist_nickname_command(artist_id: i64, nickname: String, state: State<AppState>) -> Result<(), String> {
+    illutag_core::library::artists::set_nickname(artist_id, &nickname, &state)
+}
+
+#[tauri::command]
+fn open_artist_x_profile_command(handle: String) -> Result<(), String> {
+    open_path_with_default_app(&illutag_core::library::artists::x_profile_url(&handle)?)
+}
+
+#[tauri::command]
 fn open_external_url_command(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     let allowed = trimmed.starts_with("https://github.com/YazawaSunrise/illuTag")
@@ -1472,7 +1557,7 @@ fn open_data_directory_command(state: State<AppState>) -> Result<(), String> {
 }
 
 fn open_path_with_default_app(path: &str) -> Result<(), String> {
-    let normalized_path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let normalized_path = normalize_windows_path_for_shell(path);
 
     #[cfg(target_os = "windows")]
     {
@@ -1522,449 +1607,19 @@ fn exe_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Failed to resolve exe directory".to_string())
 }
 
-fn portable_config_path() -> Result<PathBuf, String> {
-    Ok(exe_dir()?.join(PORTABLE_CONFIG_FILE_NAME))
-}
-
-fn read_portable_config(path: &Path) -> Result<PortableConfig, String> {
-    if !path.is_file() {
-        return Ok(PortableConfig::default());
-    }
-    let text = fs::read_to_string(path)
-        .map_err(|error| format!("Failed to read portable config {}: {error}", path.display()))?;
-    serde_json::from_str(&text)
-        .map_err(|error| format!("Failed to parse portable config {}: {error}", path.display()))
-}
-
-fn write_portable_config(path: &Path, config: &PortableConfig) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("Failed to create portable config directory: {error}"))?;
-    }
-    let text = serde_json::to_string_pretty(config)
-        .map_err(|error| format!("Failed to serialize portable config: {error}"))?;
-    fs::write(path, text).map_err(|error| format!("Failed to write portable config: {error}"))
-}
-
-fn request_stop_background_tasks(state: &AppState) {
-    if let Ok(mut value) = state.background_scan_stop_requested.lock() {
-        *value = true;
-    }
-    if let Ok(mut value) = state.background_scan_pause_requested.lock() {
-        *value = false;
-    }
-    if let Ok(mut value) = state.thumbnail_generation_stop_requested.lock() {
-        *value = true;
-    }
-    if let Ok(mut value) = state.thumbnail_generation_pause_requested.lock() {
-        *value = false;
-    }
-    if let Ok(mut value) = state.natural_language_scan_stop_requested.lock() {
-        *value = true;
-    }
-    if let Ok(mut value) = state.natural_language_scan_pause_requested.lock() {
-        *value = false;
-    }
-    if let Ok(mut value) = state.atmosphere_generation_stop_requested.lock() {
-        *value = true;
-    }
-    if let Ok(mut value) = state.atmosphere_generation_pause_requested.lock() {
-        *value = false;
-    }
-    if let Ok(mut value) = state.color_signature_generation_stop_requested.lock() {
-        *value = true;
-    }
-    if let Ok(mut value) = state.color_signature_generation_pause_requested.lock() {
-        *value = false;
-    }
-}
-
-fn background_tasks_running(state: &AppState) -> bool {
-    state.background_scan_running.lock().map(|value| *value).unwrap_or(false)
-        || state.thumbnail_generation_running.lock().map(|value| *value).unwrap_or(false)
-        || state.natural_language_scan_running.lock().map(|value| *value).unwrap_or(false)
-        || state.atmosphere_generation_running.lock().map(|value| *value).unwrap_or(false)
-        || state.color_signature_generation_running.lock().map(|value| *value).unwrap_or(false)
-        || state.startup_cleanup_running.lock().map(|value| *value).unwrap_or(false)
-}
-
-fn stop_background_tasks_before_migration(state: &AppState) -> Result<(), String> {
-    request_stop_background_tasks(state);
-    let started = Instant::now();
-    while background_tasks_running(state) {
-        if started.elapsed() > Duration::from_secs(20) {
-            return Err("Background tasks are still running. Please try migration again later.".to_string());
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    Ok(())
-}
-fn copy_directory_recursive(source: &Path, target: &Path) -> Result<(u64, u64), String> {
-    fs::create_dir_all(target)
-        .map_err(|error| format!("Failed to create target data directory {}: {error}", target.display()))?;
-    let mut copied_files = 0u64;
-    let mut copied_bytes = 0u64;
-    for entry in fs::read_dir(source)
-        .map_err(|error| format!("Failed to read data directory {}: {error}", source.display()))?
-    {
-        let entry = entry.map_err(|error| format!("Failed to read data directory entry: {error}"))?;
-        let source_path = entry.path();
-        let target_path = target.join(entry.file_name());
-        let metadata = entry
-            .metadata()
-            .map_err(|error| format!("Failed to read metadata {}: {error}", source_path.display()))?;
-        if metadata.is_dir() {
-            let (nested_files, nested_bytes) = copy_directory_recursive(&source_path, &target_path)?;
-            copied_files += nested_files;
-            copied_bytes += nested_bytes;
-        } else if metadata.is_file() {
-            fs::copy(&source_path, &target_path).map_err(|error| {
-                format!(
-                    "Failed to copy {} to {}: {error}",
-                    source_path.display(),
-                    target_path.display()
-                )
-            })?;
-            copied_files += 1;
-            copied_bytes += metadata.len();
-        }
-    }
-    Ok((copied_files, copied_bytes))
-}
-
-fn validate_migrated_data_directory(source: &Path, target: &Path) -> Result<(), String> {
-    for file_name in ["illutag.sqlite", "illutag.test.sqlite"] {
-        let source_file = source.join(file_name);
-        if !source_file.is_file() {
-            continue;
-        }
-        let target_file = target.join(file_name);
-        if !target_file.is_file() {
-            return Err(format!("迁移校验失败：目标目录缺少 {file_name}"));
-        }
-        let source_size = source_file
-            .metadata()
-            .map_err(|error| format!("Failed to inspect source database: {error}"))?
-            .len();
-        let target_size = target_file
-            .metadata()
-            .map_err(|error| format!("Failed to inspect target database: {error}"))?
-            .len();
-        if source_size != target_size {
-            return Err(format!("迁移校验失败：{file_name} 文件大小不一致"));
-        }
-    }
-    Ok(())
-}
-
-fn strip_windows_long_path_prefix(path: &str) -> &str {
-    path.strip_prefix(r"\\?\").unwrap_or(path)
-}
-
-fn normalize_windows_path_for_shell(path: &str) -> String {
-    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
-        return format!(r"\\{rest}");
-    }
-    strip_windows_long_path_prefix(path).to_string()
-}
-
-fn path_prefix_variants(paths: &[PathBuf]) -> Vec<String> {
-    let mut seen = HashSet::<String>::new();
-    let mut variants = Vec::<String>::new();
-    for path in paths {
-        let value = path.to_string_lossy().to_string();
-        for candidate in [
-            value.clone(),
-            strip_windows_long_path_prefix(&value).to_string(),
-            value.replace('\\', "/"),
-            strip_windows_long_path_prefix(&value).replace('\\', "/"),
-        ] {
-            if candidate.is_empty() {
-                continue;
-            }
-            let key = candidate.to_ascii_lowercase();
-            if seen.insert(key) {
-                variants.push(candidate);
-            }
-        }
-    }
-    variants.sort_by_key(|value| std::cmp::Reverse(value.len()));
-    variants
-}
-
-fn target_prefix_for_source_variant(source_variant: &str, target_dir: &Path) -> String {
-    let target = target_dir.to_string_lossy().to_string();
-    if source_variant.contains('/') && !source_variant.contains('\\') {
-        strip_windows_long_path_prefix(&target).replace('\\', "/")
-    } else if source_variant.starts_with(r"\\?\") {
-        target
-    } else {
-        strip_windows_long_path_prefix(&target).to_string()
-    }
-}
-
-fn replace_path_prefix(value: &str, source_prefixes: &[String], target_dir: &Path) -> Option<String> {
-    for source_prefix in source_prefixes {
-        let Some(head) = value.get(..source_prefix.len()) else {
-            continue;
-        };
-        let Some(tail) = value.get(source_prefix.len()..) else {
-            continue;
-        };
-        if head.eq_ignore_ascii_case(source_prefix) {
-            let target_prefix = target_prefix_for_source_variant(source_prefix, target_dir);
-            return Some(format!("{target_prefix}{tail}"));
-        }
-    }
-    None
-}
-
-fn rewrite_path_prefix_in_table(
-    conn: &Connection,
-    table_name: &str,
-    column_name: &str,
-    source_prefixes: &[String],
-    target_dir: &Path,
-) -> Result<(), String> {
-    let select_sql = format!("SELECT rowid, {column_name} FROM {table_name}");
-    let mut stmt = conn
-        .prepare(&select_sql)
-        .map_err(|error| format!("Failed to prepare {table_name}.{column_name} rewrite query: {error}"))?;
-    let rows = stmt
-        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
-        .map_err(|error| format!("Failed to query {table_name}.{column_name}: {error}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Failed to collect {table_name}.{column_name}: {error}"))?;
-    drop(stmt);
-
-    let update_sql = format!("UPDATE {table_name} SET {column_name} = ?1 WHERE rowid = ?2");
-    for (rowid, current_path) in rows {
-        let Some(next_path) = replace_path_prefix(&current_path, source_prefixes, target_dir) else {
-            continue;
-        };
-        if next_path == current_path {
-            continue;
-        }
-        conn.execute(&update_sql, params![next_path, rowid])
-            .map_err(|error| format!("Failed to rewrite {table_name}.{column_name}: {error}"))?;
-    }
-    Ok(())
-}
-
-fn rewrite_image_id_references(
-    conn: &Connection,
-    old_image_id: &str,
-    new_image_id: &str,
-) -> Result<(), String> {
-    for table_name in [
-        "reference_board_items",
-        "image_thumbnails",
-        "image_clip_embeddings",
-        "image_atmosphere_signatures",
-        "image_color_signatures",
-        "image_user_folders",
-        "image_auto_tags",
-        "image_user_custom_tags",
-        "image_user_supplement_tags",
-        "image_tags",
-        "image_ai_state",
-    ] {
-        let sql = format!("UPDATE {table_name} SET image_id = ?1 WHERE image_id = ?2");
-        conn.execute(&sql, params![new_image_id, old_image_id])
-            .map_err(|error| format!("Failed to rewrite {table_name}.image_id: {error}"))?;
-    }
-    Ok(())
-}
-
-fn rewrite_migrated_database_paths(
-    source_dirs: &[PathBuf],
-    target_dir: &Path,
-) -> Result<(), String> {
-    let source_prefixes = path_prefix_variants(source_dirs);
-    for database_name in ["illutag.sqlite", "illutag.test.sqlite"] {
-        let database_path = target_dir.join(database_name);
-        if !database_path.is_file() {
-            continue;
-        }
-
-        let mut conn = Connection::open(&database_path)
-            .map_err(|error| format!("Failed to open migrated database {}: {error}", database_path.display()))?;
-        conn.execute("PRAGMA foreign_keys = OFF", [])
-            .map_err(|error| format!("Failed to disable foreign keys for migration rewrite: {error}"))?;
-        let tx = conn
-            .transaction()
-            .map_err(|error| format!("Failed to open migration rewrite transaction: {error}"))?;
-
-        rewrite_path_prefix_in_table(&tx, "image_thumbnails", "thumb_path", &source_prefixes, target_dir)?;
-        rewrite_path_prefix_in_table(&tx, "folders", "path", &source_prefixes, target_dir)?;
-
-        let mut stmt = tx
-            .prepare(
-                "
-                SELECT id, path
-                FROM images
-                WHERE COALESCE(source, '') = 'reference'
-                ",
-            )
-            .map_err(|error| format!("Failed to prepare reference image rewrite query: {error}"))?;
-        let reference_images = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|error| format!("Failed to query reference images for migration rewrite: {error}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("Failed to collect reference images for migration rewrite: {error}"))?;
-        drop(stmt);
-
-        for (old_id, old_path) in reference_images {
-            let new_id = replace_path_prefix(&old_id, &source_prefixes, target_dir)
-                .unwrap_or_else(|| old_id.clone());
-            let new_path = replace_path_prefix(&old_path, &source_prefixes, target_dir)
-                .unwrap_or_else(|| old_path.clone());
-            if new_id == old_id && new_path == old_path {
-                continue;
-            }
-            if new_id != old_id {
-                rewrite_image_id_references(&tx, &old_id, &new_id)?;
-            }
-            tx.execute(
-                "UPDATE images SET id = ?1, path = ?2 WHERE id = ?3",
-                params![new_id, new_path, old_id],
-            )
-            .map_err(|error| format!("Failed to rewrite reference image path: {error}"))?;
-        }
-
-        tx.commit()
-            .map_err(|error| format!("Failed to commit migration path rewrite: {error}"))?;
-    }
-    Ok(())
+#[tauri::command]
+fn gpu_runtime_status_command(state: State<AppState>) -> Result<illutag_core::library::gpu_runtime::GpuRuntimeStatus, String> {
+    illutag_core::library::gpu_runtime::status(&state)
 }
 
 #[tauri::command]
-fn migrate_data_directory_command(
-    target_dir: String,
-    state: State<AppState>,
-) -> Result<DataDirectoryMigrationResult, String> {
-    let trimmed = target_dir.trim();
-    if trimmed.is_empty() {
-        return Err("请选择目标数据目录".to_string());
-    }
-
-    let raw_source_dir = state.data_dir.clone();
-    let source_dir = raw_source_dir
-        .canonicalize()
-        .unwrap_or_else(|_| state.data_dir.clone());
-    let target_dir = PathBuf::from(trimmed);
-    fs::create_dir_all(&target_dir)
-        .map_err(|error| format!("Failed to create target data directory {}: {error}", target_dir.display()))?;
-    let target_dir = target_dir
-        .canonicalize()
-        .map_err(|error| format!("Failed to read target data directory {}: {error}", target_dir.display()))?;
-
-    if source_dir == target_dir {
-        return Err("目标目录与当前数据目录相同".to_string());
-    }
-    if target_dir.starts_with(&source_dir) {
-        return Err("目标目录不能位于当前数据目录内部".to_string());
-    }
-
-    let config_path = portable_config_path()?;
-    stop_background_tasks_before_migration(&state)?;
-    let (copied_files, copied_bytes) = copy_directory_recursive(&source_dir, &target_dir)?;
-    validate_migrated_data_directory(&source_dir, &target_dir)?;
-    rewrite_migrated_database_paths(&[raw_source_dir, source_dir.clone()], &target_dir)?;
-    write_portable_config(
-        &config_path,
-        &PortableConfig {
-            data_dir: Some(target_dir.to_string_lossy().to_string()),
-        },
-    )?;
-
-    Ok(DataDirectoryMigrationResult {
-        source_dir: source_dir.to_string_lossy().to_string(),
-        target_dir: target_dir.to_string_lossy().to_string(),
-        config_path: config_path.to_string_lossy().to_string(),
-        copied_files,
-        copied_bytes,
-        restart_required: true,
-        message: "数据目录迁移完成。旧目录不会自动删除，请重启 illuTag，确认新目录正常后再按需手动清理旧目录。".to_string(),
-    })
+fn start_gpu_runtime_command(state: State<AppState>, action: String, python: Option<PathBuf>) -> Result<(), String> {
+    illutag_core::library::gpu_runtime::start(&state, &action, python)
 }
-fn resolve_portable_data_dir(system_app_data_dir: PathBuf) -> (PathBuf, Option<String>) {
-    if let Ok(config_path) = portable_config_path() {
-        match read_portable_config(&config_path) {
-            Ok(config) => {
-                if let Some(configured_data_dir) = config
-                    .data_dir
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                {
-                    let configured_data_dir = PathBuf::from(configured_data_dir);
-                    match fs::create_dir_all(&configured_data_dir) {
-                        Ok(()) => return (configured_data_dir, None),
-                        Err(error) => {
-                            let message = format!(
-                                "配置的数据目录 {} 无法创建：{error}。已回退到默认数据目录。",
-                                configured_data_dir.display()
-                            );
-                            eprintln!("[data-dir] {message}");
-                        }
-                    }
-                }
-            }
-            Err(error) => eprintln!("[data-dir] {error}"),
-        }
-    }
 
-    let exe_data_dir_result = exe_dir().map(|dir| dir.join("data"));
-
-    match exe_data_dir_result {
-        Ok(data_dir) => match fs::create_dir_all(&data_dir) {
-            Ok(()) => {
-                let portable_database_exists = data_dir.join("illutag.sqlite").is_file();
-                let legacy_database_exists = system_app_data_dir.join("illutag.sqlite").is_file();
-                if !portable_database_exists && legacy_database_exists {
-                    let message = format!(
-                        "检测到旧版 AppData 数据库，当前暂时使用旧数据目录 {}。可在设置中迁移数据目录。",
-                        system_app_data_dir.display()
-                    );
-                    eprintln!("[data-dir] {message}");
-                    return (system_app_data_dir, Some(message));
-                }
-                (data_dir, None)
-            }
-            Err(error) => {
-                let message = format!(
-                    "无法创建 exe 同级 data 目录 {}：{error}。已改用系统数据目录 {}",
-                    data_dir.display(),
-                    system_app_data_dir.display()
-                );
-                eprintln!("[data-dir] {message}");
-                if let Err(fallback_error) = fs::create_dir_all(&system_app_data_dir) {
-                    eprintln!(
-                        "[data-dir] failed to create fallback data directory {}: {fallback_error}",
-                        system_app_data_dir.display()
-                    );
-                }
-                (system_app_data_dir, Some(message))
-            }
-        },
-        Err(error) => {
-            let message = format!(
-                "无法定位 exe 数据目录：{error}。已改用系统数据目录 {}",
-                system_app_data_dir.display()
-            );
-            eprintln!("[data-dir] {message}");
-            if let Err(fallback_error) = fs::create_dir_all(&system_app_data_dir) {
-                eprintln!(
-                    "[data-dir] failed to create fallback data directory {}: {fallback_error}",
-                    system_app_data_dir.display()
-                );
-            }
-            (system_app_data_dir, Some(message))
-        }
-    }
+#[tauri::command]
+fn cancel_gpu_runtime_install_command(state: State<AppState>) -> Result<(), String> {
+    illutag_core::library::gpu_runtime::cancel(&state)
 }
 
 fn main() {
@@ -1976,7 +1631,17 @@ fn main() {
                 .app_data_dir()
                 .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
             let legacy_data_dir = app_data_dir.clone();
-            let (data_dir, data_dir_fallback_message) = resolve_portable_data_dir(app_data_dir);
+            let database_file_name = data_directory::database_name(
+                env::var("ILLUTAG_USE_TEST_DB")
+                    .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
+                    .unwrap_or(false),
+            );
+            let (data_dir, data_dir_fallback_message) =
+                data_directory::resolve_at_startup(exe_dir(), app_data_dir, database_file_name)
+                    .map_err(std::io::Error::other)?;
+            if let Some(message) = &data_dir_fallback_message {
+                eprintln!("[data-dir] {message}");
+            }
             let window_memory_state_path = data_dir.join(WINDOW_MEMORY_FILE_NAME);
 
             if let Some(window) = app.get_webview_window("main") {
@@ -1991,14 +1656,6 @@ fn main() {
                     .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
             }
 
-            let database_file_name = if env::var("ILLUTAG_USE_TEST_DB")
-                .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes" | "YES"))
-                .unwrap_or(false)
-            {
-                "illutag.test.sqlite"
-            } else {
-                "illutag.sqlite"
-            };
             let database_path = data_dir.join(database_file_name);
             eprintln!("[database] using {}", database_path.display());
             let app_state = AppState {
@@ -2008,7 +1665,7 @@ fn main() {
                 legacy_data_dir: Some(legacy_data_dir),
                 library: Arc::new(Mutex::new(None)),
                 background_scan_running: Arc::new(Mutex::new(false)),
-                background_scan_pending: Arc::new(Mutex::new(false)),
+                background_scan_pending: Arc::new(Mutex::new(None)),
                 background_scan_pause_requested: Arc::new(Mutex::new(false)),
                 background_scan_stop_requested: Arc::new(Mutex::new(false)),
                 background_scan_progress: Arc::new(Mutex::new(BackgroundScanProgress::default())),
@@ -2030,22 +1687,22 @@ fn main() {
                 color_signature_generation_stop_requested: Arc::new(Mutex::new(false)),
                 color_signature_generation_progress: Arc::new(Mutex::new(ColorSignatureGenerationProgress::default())),
                 natural_language_scan_running: Arc::new(Mutex::new(false)),
-                natural_language_scan_pending: Arc::new(Mutex::new(false)),
+                natural_language_scan_pending: Arc::new(Mutex::new(None)),
                 natural_language_scan_pause_requested: Arc::new(Mutex::new(false)),
                 natural_language_scan_stop_requested: Arc::new(Mutex::new(false)),
                 natural_language_scan_progress: Arc::new(Mutex::new(NaturalLanguageScanProgress::default())),
                 clip_vector_cache: Arc::new(Mutex::new(None)),
+                clip_vector_cache_load_lock: Arc::new(Mutex::new(())),
+                clip_vector_cache_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 atmosphere_signature_cache: Arc::new(Mutex::new(None)),
                 color_signature_cache: Arc::new(Mutex::new(None)),
                 clip_text_encoder_service: Arc::new(Mutex::new(None)),
-                clip_image_encoder_service: Arc::new(Mutex::new(None)),
-                clip_image_encoder_last_used_at: Arc::new(Mutex::new(0)),
-                clip_image_encoder_release_worker_running: Arc::new(Mutex::new(false)),
+                clip_image_services: Arc::new(Mutex::new(Default::default())),
                 wd_tagger_service: Arc::new(Mutex::new(None)),
+                gpu_runtime_status: Arc::new(Mutex::new(Default::default())),
                 clipboard_prepare_state: Arc::new(Mutex::new(Default::default())),
                 clipboard_copy_busy: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             };
-            let _ = warmup_clip_vector_cache(&app_state);
             app.manage(app_state);
 
             Ok(())
@@ -2053,7 +1710,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_library,
             data_directory_info_command,
-            migrate_data_directory_command,
+            gpu_runtime_status_command,
+            start_gpu_runtime_command,
+            cancel_gpu_runtime_install_command,
+            select_data_directory_command,
             list_gallery_images_page_command,
             list_gallery_image_ids_for_scope_command,
             list_gallery_images_by_ids_page_command,
@@ -2178,6 +1838,14 @@ fn main() {
             reveal_file_path_in_file_manager_command,
             open_data_directory_command,
             open_external_url_command,
+            artist_settings_command,
+            save_artist_settings_command,
+            preview_artist_samples_command,
+            recognize_library_artists_command,
+            image_artist_detail_command,
+            set_image_artist_command,
+            set_artist_nickname_command,
+            open_artist_x_profile_command,
             window_close_command
         ])
         .run(tauri::generate_context!())

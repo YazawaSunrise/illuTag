@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import type { InferenceDevice } from './useAppSettings'
+import { formatClipImageDevice, type ClipImageDeviceStatus } from '../types/app-state'
 
 type BackgroundScanStatus = {
   running: boolean
@@ -21,6 +23,9 @@ type BackgroundScanProgress = {
   removedMissingImages: number
   queuedImages: number
   taggedImages: number
+  wdRequestedDevice?: InferenceDevice | null
+  wdActualDevice?: InferenceDevice | null
+  wdFallbackReason?: string | null
   failedImages: number
   lastError?: string | null
   recentErrors?: string[] | null
@@ -31,6 +36,7 @@ type NaturalLanguageScanStatus = {
 }
 
 type NaturalLanguageScanProgress = {
+  imageDevice?: ClipImageDeviceStatus | null
   running: boolean
   paused?: boolean
   phase: string
@@ -44,6 +50,7 @@ type NaturalLanguageScanProgress = {
 }
 
 type UseBackgroundScanOptions = {
+  getInferenceDevice: () => InferenceDevice
   loadLibrary: (options?: { silent?: boolean }) => Promise<void>
   formatError: (error: unknown) => string
   setErrorText: (value: string) => void
@@ -67,6 +74,7 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
   const isNaturalLanguageScanRunning = ref(false)
   const isNaturalLanguageScanPaused = ref(false)
   const naturalLanguageScanProgressText = ref('')
+  const clipImageDeviceStatus = ref<ClipImageDeviceStatus | null>(null)
   const naturalLanguageScanRecentErrors = ref<string[]>([])
 
   const scanProgressPollTimer = ref<number | null>(null)
@@ -90,7 +98,9 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
   async function startScanAllFolders() {
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      const started = await invoke<boolean>('start_tag_pending_images_only_command')
+      const started = await invoke<boolean>('start_tag_pending_images_only_command', {
+        device: options.getInferenceDevice(),
+      })
       if (started) {
         isBackgroundScanRunning.value = true
         isBackgroundScanPaused.value = false
@@ -128,7 +138,9 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
   async function startTagPendingImagesOnly() {
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      const started = await invoke<boolean>('start_tag_pending_images_only_command')
+      const started = await invoke<boolean>('start_tag_pending_images_only_command', {
+        device: options.getInferenceDevice(),
+      })
       if (started) {
         isBackgroundScanRunning.value = true
         isBackgroundScanPaused.value = false
@@ -177,7 +189,9 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
   async function startNaturalLanguageScan() {
     try {
       const { invoke } = await import('@tauri-apps/api/core')
-      const started = await invoke<boolean>('start_natural_language_scan_command')
+      const started = await invoke<boolean>('start_natural_language_scan_command', {
+        device: options.getInferenceDevice(),
+      })
       if (started) {
         isNaturalLanguageScanRunning.value = true
         isNaturalLanguageScanPaused.value = false
@@ -301,6 +315,7 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
       isNaturalLanguageScanRunning.value = Boolean(status.running)
 
       const progress = await invoke<NaturalLanguageScanProgress>('natural_language_scan_progress_command')
+      clipImageDeviceStatus.value = progress.imageDevice ?? null
       isNaturalLanguageScanRunning.value = Boolean(progress.running)
       isNaturalLanguageScanPaused.value = Boolean(progress.paused)
       naturalLanguageScanProgressText.value = buildNaturalLanguageScanProgressText(progress)
@@ -382,7 +397,8 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
 
   function buildNaturalLanguageScanProgressText(progress: NaturalLanguageScanProgress) {
     const phaseLabel = naturalLanguageScanPhaseLabel(progress.phase)
-    const base = `${phaseLabel}｜处理 ${progress.processedImages}/${progress.totalImages}｜生成 ${progress.generatedImages}｜跳过 ${progress.skippedImages}｜失败 ${progress.failedImages}`
+    const device = formatClipImageDevice(progress.imageDevice)
+    const base = `${phaseLabel}｜处理 ${progress.processedImages}/${progress.totalImages}｜生成 ${progress.generatedImages}｜跳过 ${progress.skippedImages}｜失败 ${progress.failedImages}${device ? `｜${device}` : ''}`
     if (progress.lastError) {
       return `${base}｜错误：${progress.lastError}`
     }
@@ -450,6 +466,7 @@ export function useBackgroundScan(options: UseBackgroundScanOptions) {
     isNaturalLanguageScanRunning,
     isNaturalLanguageScanPaused,
     naturalLanguageScanProgressText,
+    clipImageDeviceStatus,
     naturalLanguageScanRecentErrors,
     initAutoScanOnStartupFromStorage,
     setAutoScanOnStartup,

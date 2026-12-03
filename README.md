@@ -158,7 +158,7 @@ src-tauri/target/release/
 
 ## 本地数据
 
-illuTag 默认使用 Tauri 的应用数据目录保存用户数据。
+便携版默认使用 EXE 同级的 `data` 目录保存数据库和缓存。若只能使用系统目录，或同级目录还没有数据库而旧版 AppData 库可用，应用会使用系统数据目录。
 
 在 Windows 上通常是：
 
@@ -172,7 +172,9 @@ illuTag 默认使用 Tauri 的应用数据目录保存用户数据。
 illutag.sqlite
 ```
 
-删除或替换程序本体不会自动删除这个目录。
+在「设置 → 图库与数据 → 数据目录」可以选择已包含 illuTag 数据库的目录。选择只更新 EXE 同级的 `illutag.portable.json`，重启后才读取新目录；不会复制数据库、缓存或原图。要导入或导出备份，请使用旁边的「数据迁移备份」。
+
+删除或替换程序本体不会自动删除数据目录；请勿把存有数据的旧便携目录当作打包输出目录重建。
 
 ## OnnxRuntime 与模型
 
@@ -211,6 +213,28 @@ runtime/python/python.exe
 ```
 
 如果没有找到内置 Python runtime，则会回退到系统 `PATH` 中的 `python`。
+
+### NVIDIA GPU（Windows）
+
+便携主包默认使用 CPU，不包含 CUDA。设置中的「AI 推理设备 → GPU」会先验证已有环境。没有可用环境时，确认「下载并启用」后才会从 PyPI 下载并校验依赖，安装到当前数据目录的 `gpu-runtime` 中。不需要另装 Python 或 pip，不修改内置的 CPU Python，也不安装系统驱动。完整依赖下载约 1.86 GB，实测安装后约 2.97 GB，安装时需要额外的解压空间。
+
+WD 打标、自然语言扫描和默认以图搜图共用通过验证的 GPU 运行时。自然语言文本编码仍使用 CPU。应用会保留有效的设备与运行时选择，模型文件和已有向量无需替换。便携版更新时请同时更新 EXE 和整个 `scripts` 目录。
+
+#### 使用现有或开发环境
+
+可用的 Python 以真实 CUDA 卷积为准，不只检查 provider 名称。也可以使用环境变量 `ILLUTAG_CUDA_DLL_DIRS` 指向已有的 CUDA 和 cuDNN DLL 目录（用分号分隔），无需重装可用运行库。自动安装的组合为 ONNX Runtime 1.26.0 + CUDA 12.9 + cuDNN 9；参见 [ONNX Runtime CUDA 运行库说明](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#preload-dlls) 和 [NVIDIA cuDNN 支持矩阵](https://docs.nvidia.com/deeplearning/cudnn/backend/v9.28.0/reference/support-matrix.html)。
+
+开发时可以使用独立的 Python 3.13 x64 环境。下列版本已在 GeForce RTX 3060 Laptop GPU、驱动 595.97 上验证：
+
+```powershell
+$wdGpuEnv = Join-Path $env:LOCALAPPDATA 'illuTag-wd-cuda-venv'
+py -3.13 -m venv $wdGpuEnv
+$env:ILLUTAG_WD_CUDA_PYTHON = Join-Path $wdGpuEnv 'Scripts\python.exe'
+& $env:ILLUTAG_WD_CUDA_PYTHON -m pip install 'onnxruntime-gpu[cuda,cudnn]==1.26.0' 'numpy==2.4.6' 'pillow==12.2.0' 'nvidia-cudnn-cu12==9.28.1.4' 'nvidia-cublas-cu12==12.9.2.10' 'nvidia-cuda-runtime-cu12==12.9.79' 'nvidia-cuda-nvrtc-cu12==12.9.86' 'nvidia-cufft-cu12==11.4.1.4' 'nvidia-curand-cu12==10.3.10.19' 'nvidia-nvjitlink-cu12==12.9.86'
+npm run tauri dev
+```
+
+从同一个 PowerShell 启动应用，然后点击「GPU」。`ILLUTAG_WD_CUDA_PYTHON` 和 `ILLUTAG_CLIP_CUDA_PYTHON` 仍可用于提供候选环境；应用内已选且存在的运行时优先。向量扫描在每轮开始时记录设备，默认以图搜图在每次查询开始时读取设置。
 
 ## 便携版打包
 

@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering as AtomicOrdering},
+        atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering},
         Arc, Condvar, Mutex, OnceLock,
         mpsc::{self, TrySendError},
     },
@@ -103,7 +103,7 @@ const ATMOSPHERE_SIGNATURE_HUE_BINS: usize = 12;
 const ATMOSPHERE_SIGNATURE_DIM: usize = 51;
 const COLOR_SIGNATURE_HUE_BINS: usize = 24;
 const COLOR_SIGNATURE_DIM: usize = COLOR_SIGNATURE_HUE_BINS + 8;
-const CLIP_IMAGE_SERVICE_IDLE_RELEASE_MS: i64 = 20 * 60 * 1000;
+const CLIP_IMAGE_SERVICE_IDLE_RELEASE_MS: u64 = 20 * 60 * 1000;
 const CLIP_IMAGE_SERVICE_IDLE_CHECK_INTERVAL_MS: u64 = 30_000;
 const USER_FOLDER_SOURCE_KIND_LIBRARY_DIR: &str = "library_dir";
 const TAG_DICTIONARY_SOURCE_SCHEMA_VERSION: &str = "csv-col2-col5-v1";
@@ -116,7 +116,12 @@ const PROCESSING_TASK_THUMBNAIL: &str = "thumbnail";
 const PROCESSING_TASK_WD_TAGGER: &str = "wd_tagger";
 const PROCESSING_TASK_CLIP_IMAGE: &str = "clip_image";
 
-#[derive(Clone)]
+#[path = "gpu_runtime.rs"]
+pub mod gpu_runtime;
+#[path = "artists.rs"]
+pub mod artists;
+
+#[derive(Clone, Default)]
 pub struct AppState {
     pub database_path: PathBuf,
     pub data_dir: PathBuf,
@@ -124,7 +129,7 @@ pub struct AppState {
     pub legacy_data_dir: Option<PathBuf>,
     pub library: Arc<Mutex<Option<LibraryStore>>>,
     pub background_scan_running: Arc<Mutex<bool>>,
-    pub background_scan_pending: Arc<Mutex<bool>>,
+    pub background_scan_pending: Arc<Mutex<Option<(BackgroundScanJobMode, WdTaggerDevice)>>>,
     pub background_scan_pause_requested: Arc<Mutex<bool>>,
     pub background_scan_stop_requested: Arc<Mutex<bool>>,
     pub background_scan_progress: Arc<Mutex<BackgroundScanProgress>>,
@@ -146,18 +151,19 @@ pub struct AppState {
     pub color_signature_generation_stop_requested: Arc<Mutex<bool>>,
     pub color_signature_generation_progress: Arc<Mutex<ColorSignatureGenerationProgress>>,
     pub natural_language_scan_running: Arc<Mutex<bool>>,
-    pub natural_language_scan_pending: Arc<Mutex<bool>>,
+    pub natural_language_scan_pending: Arc<Mutex<Option<InferenceDevice>>>,
     pub natural_language_scan_pause_requested: Arc<Mutex<bool>>,
     pub natural_language_scan_stop_requested: Arc<Mutex<bool>>,
     pub natural_language_scan_progress: Arc<Mutex<NaturalLanguageScanProgress>>,
     pub clip_vector_cache: Arc<Mutex<Option<ClipImageVectorCache>>>,
+    pub clip_vector_cache_load_lock: Arc<Mutex<()>>,
+    pub clip_vector_cache_generation: Arc<AtomicU64>,
     pub atmosphere_signature_cache: Arc<Mutex<Option<SignatureCache>>>,
     pub color_signature_cache: Arc<Mutex<Option<SignatureCache>>>,
     pub clip_text_encoder_service: Arc<Mutex<Option<ClipTextEncoderService>>>,
-    pub clip_image_encoder_service: Arc<Mutex<Option<ClipImageEncoderService>>>,
-    pub clip_image_encoder_last_used_at: Arc<Mutex<i64>>,
-    pub clip_image_encoder_release_worker_running: Arc<Mutex<bool>>,
+    pub clip_image_services: Arc<Mutex<ClipImageServices>>,
     pub wd_tagger_service: Arc<Mutex<Option<WdTaggerService>>>,
+    pub gpu_runtime_status: Arc<Mutex<gpu_runtime::GpuRuntimeStatus>>,
     pub clipboard_prepare_state: Arc<Mutex<ClipboardPrepareState>>,
     pub clipboard_copy_busy: Arc<AtomicBool>,
 }
@@ -219,11 +225,34 @@ pub struct ClipTextEncoderService {
     model_root: PathBuf,
 }
 
-pub struct ClipImageEncoderService {
+struct ClipImageEncoderService {
+    python: PathBuf,
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     model_root: PathBuf,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+pub struct ClipImageServices {
+    cpu: Option<ClipImageEncoderService>,
+    cuda: Option<ClipImageEncoderService>,
+    reaper_running: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipImageDeviceStatus {
+    pub requested_device: InferenceDevice,
+    pub actual_device: Option<InferenceDevice>,
+    pub fallback_reason: Option<String>,
+}
+
+impl ClipImageDeviceStatus {
+    pub fn new(requested_device: InferenceDevice) -> Self {
+        Self { requested_device, actual_device: None, fallback_reason: None }
+    }
 }
 
 pub struct WdTaggerService {
@@ -232,6 +261,24 @@ pub struct WdTaggerService {
     stdout: BufReader<ChildStdout>,
     model_path: PathBuf,
     tags_path: PathBuf,
+    device: WdDeviceReport,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InferenceDevice {
+    #[default]
+    Cpu,
+    Cuda,
+}
+
+pub type WdTaggerDevice = InferenceDevice;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WdDeviceReport {
+    actual_device: WdTaggerDevice,
+    fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -531,6 +578,8 @@ pub struct DataMigrationBackup {
     pub user_folder_rules: Vec<UserFolderRule>,
     pub app_meta: Vec<BackupAppMeta>,
     pub frontend_settings: serde_json::Value,
+    #[serde(default)]
+    pub artists: artists::ArtistBackup,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -675,6 +724,9 @@ pub struct BackgroundScanProgress {
     pub removed_missing_images: i64,
     pub queued_images: i64,
     pub tagged_images: i64,
+    pub wd_requested_device: Option<WdTaggerDevice>,
+    pub wd_actual_device: Option<WdTaggerDevice>,
+    pub wd_fallback_reason: Option<String>,
     pub failed_images: i64,
     pub last_error: Option<String>,
     pub recent_errors: Vec<String>,
@@ -740,6 +792,7 @@ pub struct NaturalLanguageScanProgress {
     pub total_images: i64,
     pub processed_images: i64,
     pub generated_images: i64,
+    pub image_device: Option<ClipImageDeviceStatus>,
     pub skipped_images: i64,
     pub failed_images: i64,
     pub last_error: Option<String>,
@@ -775,6 +828,9 @@ impl Default for BackgroundScanProgress {
             removed_missing_images: 0,
             queued_images: 0,
             tagged_images: 0,
+            wd_requested_device: None,
+            wd_actual_device: None,
+            wd_fallback_reason: None,
             failed_images: 0,
             last_error: None,
             recent_errors: Vec::new(),
@@ -825,6 +881,7 @@ impl Default for NaturalLanguageScanProgress {
             total_images: 0,
             processed_images: 0,
             generated_images: 0,
+            image_device: None,
             skipped_images: 0,
             failed_images: 0,
             last_error: None,
@@ -1005,6 +1062,18 @@ fn gallery_scope_where_sql(
     let trashed_where = format!(
         "COALESCE({alias}.source, '') <> 'reference' AND COALESCE({alias}.trashed, 0) != 0"
     );
+    if let Some(artist_id) = scope.strip_prefix("artist:") {
+        let Ok(artist_id) = artist_id.parse::<i64>() else {
+            return (Cow::Borrowed("0"), Vec::new());
+        };
+        return (
+            Cow::Owned(format!(
+                "{active_where} AND {alias}.id IN (SELECT image_id FROM image_artist_links WHERE {} = ?1)",
+                artists::EFFECTIVE_ARTIST_SQL,
+            )),
+            vec![Value::Integer(artist_id)],
+        );
+    }
     if let Some(parent_folder_id) = unclassified_only_parent_folder_id {
         return (
             Cow::Owned(format!(
@@ -1221,8 +1290,12 @@ pub fn add_gallery_folder(folder_path: String, state: &AppState) -> Result<Libra
     let existing_meta = load_existing_library_image_meta(&tx)?;
     let found = scan_images(Path::new(&folder_path), scanned_at, &mut seen_paths, &existing_meta);
 
+    let artist_rules = artists::active_rules(&tx)?;
     for image in &found {
         upsert_image(&tx, folder_id, image)?;
+        if !existing_meta.contains_key(&image.path) {
+            artists::identify_new(&tx, &artist_rules, &image.path, &image.file_name)?;
+        }
     }
     sync_user_folder_tree_for_library_directory(&tx, &folder_path, &found, scanned_at)?;
 
@@ -1611,7 +1684,11 @@ pub fn remove_image_from_index(image_id: String, state: &AppState) -> Result<Lib
     *library = Some(store.clone());
     remove_signature_cache_entry(&state.atmosphere_signature_cache, &image_id)?;
     remove_signature_cache_entry(&state.color_signature_cache, &image_id)?;
-    remove_clip_vector_cache_entry(&state.clip_vector_cache, &image_id)?;
+    remove_clip_vector_cache_entry(
+        &state.clip_vector_cache,
+        &state.clip_vector_cache_generation,
+        &image_id,
+    )?;
     Ok(store)
 }
 
@@ -1741,7 +1818,11 @@ pub fn move_image_to_system_trash(image_id: String, state: &AppState) -> Result<
     *library = Some(store.clone());
     remove_signature_cache_entry(&state.atmosphere_signature_cache, &image_id)?;
     remove_signature_cache_entry(&state.color_signature_cache, &image_id)?;
-    remove_clip_vector_cache_entry(&state.clip_vector_cache, &image_id)?;
+    remove_clip_vector_cache_entry(
+        &state.clip_vector_cache,
+        &state.clip_vector_cache_generation,
+        &image_id,
+    )?;
     Ok(store)
 }
 
@@ -1842,7 +1923,11 @@ pub fn move_images_to_system_trash(
     for image_id in &removed_image_ids {
         remove_signature_cache_entry(&state.atmosphere_signature_cache, image_id)?;
         remove_signature_cache_entry(&state.color_signature_cache, image_id)?;
-        remove_clip_vector_cache_entry(&state.clip_vector_cache, image_id)?;
+        remove_clip_vector_cache_entry(
+            &state.clip_vector_cache,
+            &state.clip_vector_cache_generation,
+            image_id,
+        )?;
     }
 
     Ok(BatchSystemTrashResult {
@@ -2003,7 +2088,11 @@ pub fn remove_images_from_index(
     for image_id in &image_ids {
         remove_signature_cache_entry(&state.atmosphere_signature_cache, image_id)?;
         remove_signature_cache_entry(&state.color_signature_cache, image_id)?;
-        remove_clip_vector_cache_entry(&state.clip_vector_cache, image_id)?;
+        remove_clip_vector_cache_entry(
+            &state.clip_vector_cache,
+            &state.clip_vector_cache_generation,
+            image_id,
+        )?;
     }
     Ok(store)
 }
@@ -2506,11 +2595,188 @@ fn write_prepared_clipboard(_prepared: &PreparedClipboardImage) -> Result<Clipbo
 
 #[cfg(test)]
 mod clipboard_tests {
-    use super::build_dibv5_data;
+    use super::{
+        build_dibv5_data, encode_f32_blob, ensure_clip_vector_cache_loaded_with,
+        load_clip_vector_cache_from_database, upsert_clip_vector_cache_entry,
+        ClipImageVectorCache, CHINESE_CLIP_MODEL_ID, CHINESE_CLIP_MODEL_VERSION,
+    };
+    use rusqlite::{params, Connection};
+    use std::{
+        collections::HashMap,
+        sync::{
+            atomic::{AtomicU64, AtomicUsize, Ordering},
+            Arc, Barrier, Mutex,
+        },
+        thread,
+    };
+
     #[test]
-    fn builds_bgra_pixels_with_alpha() { let rgba = [255, 0, 0, 128, 0, 255, 0, 64]; let data = build_dibv5_data(2, 1, &rgba).expect("DIBV5 should be built"); assert_eq!(&data[0..4], &124u32.to_le_bytes()); assert_eq!(&data[14..16], &32u16.to_le_bytes()); assert_eq!(&data[124..132], &[0, 0, 255, 128, 0, 255, 0, 64]); }
+    fn builds_bgra_pixels_with_alpha() {
+        let rgba = [255, 0, 0, 128, 0, 255, 0, 64];
+        let data = build_dibv5_data(2, 1, &rgba).expect("DIBV5 should be built");
+        assert_eq!(&data[0..4], &124u32.to_le_bytes());
+        assert_eq!(&data[14..16], &32u16.to_le_bytes());
+        assert_eq!(&data[124..132], &[0, 0, 255, 128, 0, 255, 0, 64]);
+    }
+
     #[test]
-    fn flips_rows_for_bottom_up_dib() { let top_red_bottom_blue = [255, 0, 0, 255, 0, 0, 255, 255]; let data = build_dibv5_data(1, 2, &top_red_bottom_blue).expect("DIBV5 should be built"); assert_eq!(&data[124..132], &[255, 0, 0, 255, 0, 0, 255, 255]); }
+    fn flips_rows_for_bottom_up_dib() {
+        let top_red_bottom_blue = [255, 0, 0, 255, 0, 0, 255, 255];
+        let data = build_dibv5_data(1, 2, &top_red_bottom_blue).expect("DIBV5 should be built");
+        assert_eq!(&data[124..132], &[255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+
+    fn cache_with_image(image_id: &str) -> ClipImageVectorCache {
+        ClipImageVectorCache {
+            model_id: CHINESE_CLIP_MODEL_ID.to_string(),
+            model_version: CHINESE_CLIP_MODEL_VERSION.to_string(),
+            dimension: 2,
+            vectors: HashMap::from([(image_id.to_string(), vec![0.25, 0.75])]),
+        }
+    }
+
+    #[test]
+    fn loads_clip_vectors_row_by_row_from_an_isolated_database() {
+        let conn = Connection::open_in_memory().expect("in-memory database");
+        conn.execute_batch(
+            "
+            CREATE TABLE images (
+              id TEXT PRIMARY KEY,
+              source TEXT NOT NULL,
+              trashed INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE image_clip_embeddings (
+              image_id TEXT NOT NULL,
+              model_id TEXT NOT NULL,
+              model_version TEXT NOT NULL,
+              dimension INTEGER NOT NULL,
+              normalized INTEGER NOT NULL,
+              vector_blob BLOB NOT NULL
+            );
+            ",
+        )
+        .expect("create isolated CLIP schema");
+        conn.execute(
+            "INSERT INTO images (id, source, trashed) VALUES (?1, 'library', 0)",
+            params!["sample-image"],
+        )
+        .expect("insert isolated image");
+        conn.execute(
+            "
+            INSERT INTO image_clip_embeddings
+              (image_id, model_id, model_version, dimension, normalized, vector_blob)
+            VALUES (?1, ?2, ?3, 2, 1, ?4)
+            ",
+            params![
+                "sample-image",
+                CHINESE_CLIP_MODEL_ID,
+                CHINESE_CLIP_MODEL_VERSION,
+                encode_f32_blob(&[0.25, 0.75])
+            ],
+        )
+        .expect("insert isolated embedding");
+
+        let cache = load_clip_vector_cache_from_database(&conn).expect("load isolated vectors");
+        assert_eq!(cache.vectors.len(), 1);
+        assert_eq!(cache.vectors["sample-image"], vec![0.25, 0.75]);
+    }
+
+    #[test]
+    fn concurrent_first_loads_share_one_cache_initialization() {
+        let cache = Arc::new(Mutex::new(None));
+        let load_lock = Arc::new(Mutex::new(()));
+        let generation = Arc::new(AtomicU64::new(0));
+        let load_count = Arc::new(AtomicUsize::new(0));
+        let mut workers = Vec::new();
+
+        for _ in 0..8 {
+            let cache = Arc::clone(&cache);
+            let load_lock = Arc::clone(&load_lock);
+            let generation = Arc::clone(&generation);
+            let load_count = Arc::clone(&load_count);
+            workers.push(thread::spawn(move || {
+                ensure_clip_vector_cache_loaded_with(
+                    &cache,
+                    &load_lock,
+                    &generation,
+                    || {
+                        load_count.fetch_add(1, Ordering::SeqCst);
+                        thread::sleep(std::time::Duration::from_millis(20));
+                        Ok(cache_with_image("loaded-image"))
+                    },
+                )
+                .expect("concurrent first load succeeds");
+            }));
+        }
+
+        for worker in workers {
+            worker.join().expect("loader thread finishes");
+        }
+        assert_eq!(load_count.load(Ordering::SeqCst), 1);
+        assert!(cache
+            .lock()
+            .expect("cache lock")
+            .as_ref()
+            .unwrap()
+            .vectors
+            .contains_key("loaded-image"));
+    }
+
+    #[test]
+    fn cache_update_during_load_retries_before_publish() {
+        let cache = Arc::new(Mutex::new(None));
+        let load_lock = Arc::new(Mutex::new(()));
+        let generation = Arc::new(AtomicU64::new(0));
+        let started = Arc::new(Barrier::new(2));
+        let resume = Arc::new(Barrier::new(2));
+        let load_count = Arc::new(AtomicUsize::new(0));
+
+        let loader_cache = Arc::clone(&cache);
+        let loader_lock = Arc::clone(&load_lock);
+        let loader_generation = Arc::clone(&generation);
+        let loader_started = Arc::clone(&started);
+        let loader_resume = Arc::clone(&resume);
+        let loader_count = Arc::clone(&load_count);
+        let worker = thread::spawn(move || {
+            ensure_clip_vector_cache_loaded_with(
+                &loader_cache,
+                &loader_lock,
+                &loader_generation,
+                || {
+                    let attempt = loader_count.fetch_add(1, Ordering::SeqCst);
+                    if attempt == 0 {
+                        loader_started.wait();
+                        loader_resume.wait();
+                        Ok(cache_with_image("stale-image"))
+                    } else {
+                        let mut cache = cache_with_image("fresh-image");
+                        cache
+                            .vectors
+                            .insert("committed-image".to_string(), vec![0.25, 0.75]);
+                        Ok(cache)
+                    }
+                },
+            )
+            .expect("load retries after invalidation");
+        });
+
+        started.wait();
+        upsert_clip_vector_cache_entry(
+            &cache,
+            &generation,
+            "committed-image",
+            vec![0.25, 0.75],
+        );
+        resume.wait();
+        worker.join().expect("loader thread finishes");
+
+        let cache = cache.lock().expect("cache lock");
+        let vectors = &cache.as_ref().unwrap().vectors;
+        assert!(!vectors.contains_key("stale-image"));
+        assert!(vectors.contains_key("fresh-image"));
+        assert!(vectors.contains_key("committed-image"));
+        assert_eq!(load_count.load(Ordering::SeqCst), 2);
+    }
 }
 
 pub fn copy_image_to_system_clipboard(image_id: String, state: &AppState) -> Result<ClipboardWriteResult, String> {
@@ -2599,13 +2865,17 @@ pub fn test_wd_swinv2_tagger(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BackgroundScanJobMode {
+pub enum BackgroundScanJobMode {
     CollectOnly,
     CollectAndTag,
     TagPendingOnly,
 }
 
-fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) -> Result<bool, String> {
+fn start_scan_all_folders_worker(
+    state: &AppState,
+    mut mode: BackgroundScanJobMode,
+    mut device: WdTaggerDevice,
+) -> Result<bool, String> {
     let mut running = state
         .background_scan_running
         .lock()
@@ -2615,15 +2885,15 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
             return Ok(false);
         }
         if let Ok(mut pending) = state.background_scan_pending.lock() {
-            *pending = true;
+            *pending = Some((mode, device));
         }
         return Ok(false);
     }
     *running = true;
-    drop(running);
     if let Ok(mut pending) = state.background_scan_pending.lock() {
-        *pending = false;
+        *pending = None;
     }
+    drop(running);
     if let Ok(mut pause_requested) = state.background_scan_pause_requested.lock() {
         *pause_requested = false;
     }
@@ -2640,18 +2910,25 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
     let background_scan_progress = Arc::clone(&state.background_scan_progress);
     let startup_cleanup_running = Arc::clone(&state.startup_cleanup_running);
     let wd_tagger_service = Arc::clone(&state.wd_tagger_service);
+    let data_dir = state.data_dir.clone();
     let clip_vector_cache = Arc::clone(&state.clip_vector_cache);
+    let clip_vector_cache_load_lock = Arc::clone(&state.clip_vector_cache_load_lock);
+    let clip_vector_cache_generation = Arc::clone(&state.clip_vector_cache_generation);
     let atmosphere_signature_cache = Arc::clone(&state.atmosphere_signature_cache);
     let color_signature_cache = Arc::clone(&state.color_signature_cache);
     thread::spawn(move || {
         wait_until_startup_cleanup_finished(&startup_cleanup_running);
         eprintln!("[wd-scan] worker started");
         loop {
+            let gpu_python = (device == InferenceDevice::Cuda)
+                .then(|| gpu_runtime::python_for(&data_dir, false)).flatten();
             let tag_pending_only = matches!(mode, BackgroundScanJobMode::TagPendingOnly);
             set_scan_progress(
                 &background_scan_progress,
                 BackgroundScanProgress {
                     running: true,
+                    wd_requested_device: (!matches!(mode, BackgroundScanJobMode::CollectOnly))
+                        .then_some(device),
                     phase: if tag_pending_only {
                         "tagging".to_string()
                     } else {
@@ -2704,7 +2981,11 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
                         if let Ok(mut cache) = library_cache.lock() {
                             *cache = None;
                         }
-                        clear_optional_cache(&clip_vector_cache);
+                        invalidate_clip_vector_cache(
+                            &clip_vector_cache,
+                            &clip_vector_cache_load_lock,
+                            &clip_vector_cache_generation,
+                        );
                         clear_optional_cache(&atmosphere_signature_cache);
                         clear_optional_cache(&color_signature_cache);
                     }
@@ -2716,6 +2997,8 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
                             &background_scan_pause_requested_flag,
                             &background_scan_stop_requested_flag,
                             &wd_tagger_service,
+                            device,
+                            gpu_python.as_deref(),
                         ) {
                             set_scan_progress_error(&background_scan_progress, &error);
                             push_scan_progress_recent_error(&background_scan_progress, &error);
@@ -2733,28 +3016,26 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
             if let Ok(mut cache) = library_cache.lock() {
                 *cache = None;
             }
-            clear_optional_cache(&clip_vector_cache);
+            invalidate_clip_vector_cache(
+                &clip_vector_cache,
+                &clip_vector_cache_load_lock,
+                &clip_vector_cache_generation,
+            );
             clear_optional_cache(&atmosphere_signature_cache);
             clear_optional_cache(&color_signature_cache);
 
             if background_scan_stop_requested(&background_scan_stop_requested_flag) {
                 if let Ok(mut pending) = background_scan_pending.lock() {
-                    *pending = false;
+                    *pending = None;
                 }
                 break;
             }
 
-            let rerun = if let Ok(mut pending) = background_scan_pending.lock() {
-                if *pending {
-                    *pending = false;
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if rerun {
+            let rerun = background_scan_pending.lock().ok().and_then(|mut pending| pending.take());
+            if let Some((next_mode, next_device)) = rerun {
+                release_wd_tagger_service(&wd_tagger_service);
+                mode = next_mode;
+                device = next_device;
                 eprintln!("[wd-scan] pending rerun");
                 continue;
             }
@@ -2765,7 +3046,11 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
         if let Ok(mut cache) = library_cache.lock() {
             *cache = None;
         }
-        clear_optional_cache(&clip_vector_cache);
+        invalidate_clip_vector_cache(
+            &clip_vector_cache,
+            &clip_vector_cache_load_lock,
+            &clip_vector_cache_generation,
+        );
         clear_optional_cache(&atmosphere_signature_cache);
         clear_optional_cache(&color_signature_cache);
         release_wd_tagger_service(&wd_tagger_service);
@@ -2773,7 +3058,7 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
             *running = false;
         }
         if let Ok(mut pending) = background_scan_pending.lock() {
-            *pending = false;
+            *pending = None;
         }
         if let Ok(mut pause_requested) = background_scan_pause_requested_flag.lock() {
             *pause_requested = false;
@@ -2787,16 +3072,16 @@ fn start_scan_all_folders_worker(state: &AppState, mode: BackgroundScanJobMode) 
     Ok(true)
 }
 
-pub fn start_scan_all_folders_with_tagging(state: &AppState) -> Result<bool, String> {
-    start_scan_all_folders_worker(state, BackgroundScanJobMode::CollectAndTag)
+pub fn start_scan_all_folders_with_tagging(state: &AppState, device: WdTaggerDevice) -> Result<bool, String> {
+    start_scan_all_folders_worker(state, BackgroundScanJobMode::CollectAndTag, device)
 }
 
 pub fn start_scan_all_folders_collect_only(state: &AppState) -> Result<bool, String> {
-    start_scan_all_folders_worker(state, BackgroundScanJobMode::CollectOnly)
+    start_scan_all_folders_worker(state, BackgroundScanJobMode::CollectOnly, WdTaggerDevice::Cpu)
 }
 
-pub fn start_tag_pending_images_only(state: &AppState) -> Result<bool, String> {
-    start_scan_all_folders_worker(state, BackgroundScanJobMode::TagPendingOnly)
+pub fn start_tag_pending_images_only(state: &AppState, device: WdTaggerDevice) -> Result<bool, String> {
+    start_scan_all_folders_worker(state, BackgroundScanJobMode::TagPendingOnly, device)
 }
 
 pub fn background_scan_status(state: &AppState) -> Result<BackgroundScanStatus, String> {
@@ -2906,6 +3191,8 @@ pub fn start_startup_cleanup(state: &AppState) -> Result<bool, String> {
     let startup_cleanup_running = Arc::clone(&state.startup_cleanup_running);
     let startup_cleanup_generation = Arc::clone(&state.startup_cleanup_generation);
     let clip_vector_cache = Arc::clone(&state.clip_vector_cache);
+    let clip_vector_cache_load_lock = Arc::clone(&state.clip_vector_cache_load_lock);
+    let clip_vector_cache_generation = Arc::clone(&state.clip_vector_cache_generation);
     let atmosphere_signature_cache = Arc::clone(&state.atmosphere_signature_cache);
     let color_signature_cache = Arc::clone(&state.color_signature_cache);
 
@@ -2921,7 +3208,11 @@ pub fn start_startup_cleanup(state: &AppState) -> Result<bool, String> {
             *cache = None;
         }
         if matches!(result, Ok(removed) if removed > 0) {
-            clear_optional_cache(&clip_vector_cache);
+            invalidate_clip_vector_cache(
+                &clip_vector_cache,
+                &clip_vector_cache_load_lock,
+                &clip_vector_cache_generation,
+            );
             clear_optional_cache(&atmosphere_signature_cache);
             clear_optional_cache(&color_signature_cache);
         }
@@ -3546,23 +3837,22 @@ pub fn rebuild_color_signature_cache(state: &AppState) -> Result<bool, String> {
     start_color_signature_generation(state)
 }
 
-pub fn start_natural_language_scan(state: &AppState) -> Result<bool, String> {
-    ensure_clip_vector_cache_loaded(state)?;
+pub fn start_natural_language_scan(state: &AppState, mut device: InferenceDevice) -> Result<bool, String> {
     let mut running = state
         .natural_language_scan_running
         .lock()
         .map_err(|_| "Natural language scan state is locked".to_string())?;
     if *running {
         if let Ok(mut pending) = state.natural_language_scan_pending.lock() {
-            *pending = true;
+            *pending = Some(device);
         }
         return Ok(false);
     }
     *running = true;
-    drop(running);
     if let Ok(mut pending) = state.natural_language_scan_pending.lock() {
-        *pending = false;
+        *pending = None;
     }
+    drop(running);
     if let Ok(mut pause_requested) = state.natural_language_scan_pause_requested.lock() {
         *pause_requested = false;
     }
@@ -3578,18 +3868,21 @@ pub fn start_natural_language_scan(state: &AppState) -> Result<bool, String> {
     let scan_stop_requested = Arc::clone(&state.natural_language_scan_stop_requested);
     let scan_progress = Arc::clone(&state.natural_language_scan_progress);
     let clip_vector_cache = Arc::clone(&state.clip_vector_cache);
-    let clip_image_encoder_service = Arc::clone(&state.clip_image_encoder_service);
-    let clip_image_encoder_last_used_at = Arc::clone(&state.clip_image_encoder_last_used_at);
-    let clip_image_encoder_release_worker_running =
-        Arc::clone(&state.clip_image_encoder_release_worker_running);
+    let clip_vector_cache_load_lock = Arc::clone(&state.clip_vector_cache_load_lock);
+    let clip_vector_cache_generation = Arc::clone(&state.clip_vector_cache_generation);
+    let clip_image_services = Arc::clone(&state.clip_image_services);
+    let data_dir = state.data_dir.clone();
 
     thread::spawn(move || {
         loop {
+            let gpu_python = (device == InferenceDevice::Cuda)
+                .then(|| gpu_runtime::python_for(&data_dir, true)).flatten();
             set_natural_language_scan_progress(
                 &scan_progress,
                 NaturalLanguageScanProgress {
                     running: true,
                     phase: "collecting".to_string(),
+                    image_device: Some(ClipImageDeviceStatus::new(device)),
                     ..NaturalLanguageScanProgress::default()
                 },
             );
@@ -3598,9 +3891,11 @@ pub fn start_natural_language_scan(state: &AppState) -> Result<bool, String> {
                 &database_path,
                 &scan_progress,
                 &clip_vector_cache,
-                &clip_image_encoder_service,
-                &clip_image_encoder_last_used_at,
-                &clip_image_encoder_release_worker_running,
+                &clip_vector_cache_load_lock,
+                &clip_vector_cache_generation,
+                &clip_image_services,
+                device,
+                gpu_python.as_deref(),
                 &scan_pause_requested,
                 &scan_stop_requested,
             ) {
@@ -3613,42 +3908,24 @@ pub fn start_natural_language_scan(state: &AppState) -> Result<bool, String> {
                 *cache = None;
             }
 
-            if natural_language_scan_stop_requested(&scan_stop_requested) {
-                if let Ok(mut pending) = scan_pending.lock() {
-                    *pending = false;
-                }
-                break;
-            }
-
-            let rerun = if let Ok(mut pending) = scan_pending.lock() {
-                if *pending {
-                    *pending = false;
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if rerun {
+            // Publish idle or consume a queued device while holding the same lock as task start.
+            let Ok(mut running) = scan_running.lock() else { break };
+            let queued = scan_pending.lock().ok().and_then(|mut pending| pending.take());
+            let rerun = queued.filter(|_| !natural_language_scan_stop_requested(&scan_stop_requested));
+            if let Some(next_device) = rerun {
+                device = next_device;
                 eprintln!("[clip-scan] pending rerun");
                 continue;
             }
-            break;
-        }
-
-        set_natural_language_scan_progress_done(&scan_progress);
-        if let Ok(mut running) = scan_running.lock() {
+            if let Ok(mut pause_requested) = scan_pause_requested.lock() {
+                *pause_requested = false;
+            }
+            if let Ok(mut stop_requested) = scan_stop_requested.lock() {
+                *stop_requested = false;
+            }
+            set_natural_language_scan_progress_done(&scan_progress);
             *running = false;
-        }
-        if let Ok(mut pending) = scan_pending.lock() {
-            *pending = false;
-        }
-        if let Ok(mut pause_requested) = scan_pause_requested.lock() {
-            *pause_requested = false;
-        }
-        if let Ok(mut stop_requested) = scan_stop_requested.lock() {
-            *stop_requested = false;
+            break;
         }
         eprintln!("[clip-scan] worker finished");
     });
@@ -3744,12 +4021,6 @@ pub fn search_gallery_image_ids_by_natural_language(
         return Ok(Vec::new());
     }
 
-    ensure_clip_vector_cache_loaded(state)?;
-    let text_embedding = run_chinese_clip_text_embedding_via_service(trimmed_query, state)?;
-    if text_embedding.is_empty() {
-        return Ok(Vec::new());
-    }
-
     let candidate_filter = candidate_image_ids.map(|list| {
         list.into_iter()
             .map(|id| id.trim().to_string())
@@ -3760,55 +4031,54 @@ pub fn search_gallery_image_ids_by_natural_language(
         return Ok(Vec::new());
     }
 
-    let cache_guard = state
-        .clip_vector_cache
-        .lock()
-        .map_err(|_| "Clip vector cache state is locked".to_string())?;
-    let cache = cache_guard
-        .as_ref()
-        .ok_or_else(|| "Clip vector cache not loaded".to_string())?;
-    if cache.model_id != CHINESE_CLIP_MODEL_ID || cache.model_version != CHINESE_CLIP_MODEL_VERSION {
-        return Ok(Vec::new());
-    }
-    if cache.dimension != text_embedding.len() {
+    let text_embedding = run_chinese_clip_text_embedding_via_service(trimmed_query, state)?;
+    if text_embedding.is_empty() {
         return Ok(Vec::new());
     }
 
-    let top_k = NATURAL_LANGUAGE_SEARCH_DEFAULT_TOP_K.max(1);
-    let mut heap = BinaryHeap::<NaturalLanguageSearchHeapEntry>::new();
-    for (image_id, vector) in &cache.vectors {
-        if let Some(filter) = &candidate_filter {
-            if !filter.contains(image_id) {
+    with_loaded_clip_vector_cache(state, |cache| {
+        if cache.model_id != CHINESE_CLIP_MODEL_ID
+            || cache.model_version != CHINESE_CLIP_MODEL_VERSION
+            || cache.dimension != text_embedding.len()
+        {
+            return Ok(Vec::new());
+        }
+
+        let top_k = NATURAL_LANGUAGE_SEARCH_DEFAULT_TOP_K.max(1);
+        let mut heap = BinaryHeap::<NaturalLanguageSearchHeapEntry>::new();
+        for (image_id, vector) in &cache.vectors {
+            if candidate_filter
+                .as_ref()
+                .is_some_and(|filter| !filter.contains(image_id))
+                || vector.len() != text_embedding.len()
+            {
                 continue;
             }
+            let score = dot_product(&text_embedding, vector);
+            if !score.is_finite() {
+                continue;
+            }
+            heap.push(NaturalLanguageSearchHeapEntry {
+                image_id: image_id.clone(),
+                score,
+            });
+            if heap.len() > top_k {
+                let _ = heap.pop();
+            }
         }
-        if vector.len() != text_embedding.len() {
-            continue;
-        }
-        let score = dot_product(&text_embedding, vector);
-        if !score.is_finite() {
-            continue;
-        }
-        heap.push(NaturalLanguageSearchHeapEntry {
-            image_id: image_id.clone(),
-            score,
-        });
-        if heap.len() > top_k {
-            let _ = heap.pop();
-        }
-    }
 
-    let mut ranked = Vec::<NaturalLanguageSearchHeapEntry>::with_capacity(heap.len());
-    while let Some(entry) = heap.pop() {
-        ranked.push(entry);
-    }
-    ranked.sort_by(|a, b| {
-        b.score
-            .partial_cmp(&a.score)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| a.image_id.cmp(&b.image_id))
-    });
-    Ok(ranked.into_iter().map(|entry| entry.image_id).collect())
+        let mut ranked = Vec::<NaturalLanguageSearchHeapEntry>::with_capacity(heap.len());
+        while let Some(entry) = heap.pop() {
+            ranked.push(entry);
+        }
+        ranked.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| a.image_id.cmp(&b.image_id))
+        });
+        Ok(ranked.into_iter().map(|entry| entry.image_id).collect())
+    })
 }
 
 pub fn search_gallery_image_ids_by_external_image(
@@ -3819,6 +4089,7 @@ pub fn search_gallery_image_ids_by_external_image(
     search_type: Option<String>,
     candidate_image_ids: Option<Vec<String>>,
     limit: Option<usize>,
+    device_status: &mut ClipImageDeviceStatus,
     state: &AppState,
 ) -> Result<Vec<String>, String> {
     let mode = search_type
@@ -3882,33 +4153,6 @@ pub fn search_gallery_image_ids_by_external_image(
             );
         }
 
-        ensure_clip_vector_cache_loaded(state)?;
-
-        let model_root = resolve_chinese_clip_model_dir(None)?;
-        let script_path = resolve_chinese_clip_image_service_script_path()?;
-        touch_clip_image_service_last_used(&state.clip_image_encoder_last_used_at);
-        let query_embedding = {
-            let mut service_guard = state
-                .clip_image_encoder_service
-                .lock()
-                .map_err(|_| "Clip image encoder service is locked".to_string())?;
-            run_chinese_clip_image_embedding_via_service_with_recovery(
-                &mut service_guard,
-                &model_root,
-                &script_path,
-                &query_image_path,
-            )?
-        };
-        touch_clip_image_service_last_used(&state.clip_image_encoder_last_used_at);
-        ensure_clip_image_service_idle_reaper_started(
-            &state.clip_image_encoder_service,
-            &state.clip_image_encoder_last_used_at,
-            &state.clip_image_encoder_release_worker_running,
-        );
-        if query_embedding.is_empty() {
-            return Err("External image embedding is empty".to_string());
-        }
-
         let candidate_filter = candidate_image_ids.map(|list| {
             list.into_iter()
                 .map(|id| id.trim().to_string())
@@ -3919,58 +4163,63 @@ pub fn search_gallery_image_ids_by_external_image(
             return Ok(Vec::new());
         }
 
-        let cache_guard = state
-            .clip_vector_cache
-            .lock()
-            .map_err(|_| "Clip vector cache state is locked".to_string())?;
-        let cache = cache_guard
-            .as_ref()
-            .ok_or_else(|| "Clip vector cache not loaded".to_string())?;
-        if cache.vectors.is_empty() {
-            return Err("请先运行自然语言扫描生成图片向量。".to_string());
-        }
-        if cache.model_id != CHINESE_CLIP_MODEL_ID || cache.model_version != CHINESE_CLIP_MODEL_VERSION {
-            return Ok(Vec::new());
-        }
-        if cache.dimension != query_embedding.len() {
-            return Ok(Vec::new());
+        let model_root = resolve_chinese_clip_model_dir(None)?;
+        let script_path = resolve_chinese_clip_image_service_script_path()?;
+        let gpu_python = (device_status.requested_device == InferenceDevice::Cuda)
+            .then(|| gpu_runtime::python_for(&state.data_dir, true)).flatten();
+        let query_embedding = encode_clip_image(
+            &state.clip_image_services, &model_root, &script_path, &query_image_path, device_status, gpu_python.as_deref(),
+        )?;
+        if query_embedding.is_empty() {
+            return Err("External image embedding is empty".to_string());
         }
 
-        let top_k = limit.unwrap_or(NATURAL_LANGUAGE_SEARCH_DEFAULT_TOP_K).max(1);
-        let mut heap = BinaryHeap::<NaturalLanguageSearchHeapEntry>::new();
-        for (image_id, vector) in &cache.vectors {
-            if let Some(filter) = &candidate_filter {
-                if !filter.contains(image_id) {
+        with_loaded_clip_vector_cache(state, |cache| {
+            if cache.vectors.is_empty() {
+                return Err("请先运行自然语言扫描生成图片向量。".to_string());
+            }
+            if cache.model_id != CHINESE_CLIP_MODEL_ID
+                || cache.model_version != CHINESE_CLIP_MODEL_VERSION
+                || cache.dimension != query_embedding.len()
+            {
+                return Ok(Vec::new());
+            }
+
+            let top_k = limit.unwrap_or(NATURAL_LANGUAGE_SEARCH_DEFAULT_TOP_K).max(1);
+            let mut heap = BinaryHeap::<NaturalLanguageSearchHeapEntry>::new();
+            for (image_id, vector) in &cache.vectors {
+                if candidate_filter
+                    .as_ref()
+                    .is_some_and(|filter| !filter.contains(image_id))
+                    || vector.len() != query_embedding.len()
+                {
                     continue;
                 }
+                let score = dot_product(&query_embedding, vector);
+                if !score.is_finite() {
+                    continue;
+                }
+                heap.push(NaturalLanguageSearchHeapEntry {
+                    image_id: image_id.clone(),
+                    score,
+                });
+                if heap.len() > top_k {
+                    let _ = heap.pop();
+                }
             }
-            if vector.len() != query_embedding.len() {
-                continue;
-            }
-            let score = dot_product(&query_embedding, vector);
-            if !score.is_finite() {
-                continue;
-            }
-            heap.push(NaturalLanguageSearchHeapEntry {
-                image_id: image_id.clone(),
-                score,
-            });
-            if heap.len() > top_k {
-                let _ = heap.pop();
-            }
-        }
 
-        let mut ranked = Vec::<NaturalLanguageSearchHeapEntry>::with_capacity(heap.len());
-        while let Some(entry) = heap.pop() {
-            ranked.push(entry);
-        }
-        ranked.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(Ordering::Equal)
-                .then_with(|| a.image_id.cmp(&b.image_id))
-        });
-        Ok(ranked.into_iter().map(|entry| entry.image_id).collect())
+            let mut ranked = Vec::<NaturalLanguageSearchHeapEntry>::with_capacity(heap.len());
+            while let Some(entry) = heap.pop() {
+                ranked.push(entry);
+            }
+            ranked.sort_by(|a, b| {
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(Ordering::Equal)
+                    .then_with(|| a.image_id.cmp(&b.image_id))
+            });
+            Ok(ranked.into_iter().map(|entry| entry.image_id).collect())
+        })
     })();
 
     if let Some(path) = temp_query_path {
@@ -5044,6 +5293,7 @@ pub fn import_data_migration_backup(
     import_user_folder_rules_from_backup(&tx, &backup)?;
     import_reference_boards_from_backup(&tx, &backup)?;
     import_app_meta_from_backup(&tx, &backup)?;
+    artists::import_backup(&tx, &backup.artists)?;
 
     tx.commit()
         .map_err(|error| format!("Failed to commit migration import: {error}"))?;
@@ -5280,12 +5530,16 @@ fn build_data_migration_backup(
     conn: &Connection,
     frontend_settings: serde_json::Value,
 ) -> Result<DataMigrationBackup, String> {
+    let mut library = load_store(conn)?;
+    if library.large_library_mode {
+        library.images = load_images(conn)?;
+    }
     Ok(DataMigrationBackup {
         format: "illutag-data-migration-backup".to_string(),
         schema_version: 1,
         exported_at: now_ms(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
-        library: load_store(conn)?,
+        library,
         image_user_custom_tags: load_backup_image_user_custom_tags(conn)?,
         image_user_supplement_tags: load_backup_image_user_supplement_tags(conn)?,
         user_custom_tags: load_backup_user_custom_tags(conn)?,
@@ -5294,6 +5548,7 @@ fn build_data_migration_backup(
         user_folder_rules: load_backup_user_folder_rules(conn)?,
         app_meta: load_backup_app_meta(conn)?,
         frontend_settings,
+        artists: artists::export_backup(conn)?,
     })
 }
 
@@ -6389,9 +6644,11 @@ fn invalidate_library_cache(state: &AppState) {
     if let Ok(mut cache) = state.library.lock() {
         *cache = None;
     }
-    if let Ok(mut cache) = state.clip_vector_cache.lock() {
-        *cache = None;
-    }
+    invalidate_clip_vector_cache(
+        &state.clip_vector_cache,
+        &state.clip_vector_cache_load_lock,
+        &state.clip_vector_cache_generation,
+    );
     if let Ok(mut cache) = state.atmosphere_signature_cache.lock() {
         *cache = None;
     }
@@ -8246,6 +8503,10 @@ pub fn import_reference_board_item_to_library(
         ],
     )
     .map_err(|error| format!("保存图库图片索引失败：{error}"))?;
+    let artist_rules = artists::active_rules(&tx)?;
+    if let Some(name) = target_path.file_name().and_then(|name| name.to_str()) {
+        artists::identify_new(&tx, &artist_rules, &target_path_text, name)?;
+    }
     tx.execute(
         "UPDATE reference_board_items SET image_id = ?1 WHERE id = ?2",
         params![target_path_text, item_id],
@@ -8316,6 +8577,7 @@ fn open_database(database_path: &Path) -> Result<Connection, String> {
     conn.busy_timeout(std::time::Duration::from_millis(5000))
         .map_err(|error| format!("Failed to set SQLite busy_timeout: {error}"))?;
     migrate_database(&conn)?;
+    artists::migrate(&conn)?;
     Ok(conn)
 }
 
@@ -10012,6 +10274,7 @@ fn scan_all_folders_and_collect_new_images(
     set_scan_progress_removed_missing_images(progress, removed_missing_images);
     let mut known_paths = load_known_paths(&conn)?;
     let mut existing_meta = load_existing_library_image_meta(&conn)?;
+    let artist_rules = artists::active_rules(&conn)?;
 
     let folders = conn
         .prepare(
@@ -10066,6 +10329,7 @@ fn scan_all_folders_and_collect_new_images(
                 },
             );
             if is_new {
+                artists::identify_new(&conn, &artist_rules, &image.path, &image.file_name)?;
                 known_paths.insert(image.path.clone());
                 new_image_ids.push(image.path.clone());
                 newly_found_images.push(image.clone());
@@ -10128,6 +10392,8 @@ fn tag_images_with_wd_model(
     pause_requested: &Arc<Mutex<bool>>,
     stop_requested: &Arc<Mutex<bool>>,
     wd_tagger_service: &Arc<Mutex<Option<WdTaggerService>>>,
+    mut device: WdTaggerDevice,
+    gpu_python: Option<&Path>,
 ) -> Result<(), String> {
     if image_ids.is_empty() {
         return Ok(());
@@ -10157,6 +10423,9 @@ fn tag_images_with_wd_model(
         &model_path,
         &tags_path,
         &script_path,
+        &mut device,
+        gpu_python,
+        progress,
     )?;
 
     eprintln!("[wd-tag] queue size: {}", image_ids.len());
@@ -10187,6 +10456,9 @@ fn tag_images_with_wd_model(
             &model_path,
             &tags_path,
             &script_path,
+            &mut device,
+            gpu_python,
+            progress,
             image_id,
             image_id,
             0.35,
@@ -10230,18 +10502,25 @@ fn run_wd_tagger_via_service_with_recovery(
     model_path: &Path,
     tags_path: &Path,
     script_path: &Path,
+    device: &mut WdTaggerDevice,
+    gpu_python: Option<&Path>,
+    progress: &Arc<Mutex<BackgroundScanProgress>>,
     image_id: &str,
     image_path: &str,
     general_threshold: f32,
     character_threshold: f32,
 ) -> Result<WdTaggerTestResult, String> {
-    ensure_wd_tagger_service_started(service, model_path, tags_path, script_path)?;
+    ensure_wd_tagger_service_started(service, model_path, tags_path, script_path, device, gpu_python, progress)?;
     let primary = {
         let running = service
             .as_mut()
             .ok_or_else(|| "WD tagger service unavailable".to_string())?;
         run_wd_tagger_via_service(running, image_id, image_path, general_threshold, character_threshold)
     };
+    if let Some(running) = service.as_ref() {
+        *device = running.device.actual_device;
+        report_wd_device(progress, &running.device);
+    }
     match primary {
         Ok(result) => Ok(result),
         Err(first_error) => {
@@ -10249,18 +10528,20 @@ fn run_wd_tagger_via_service_with_recovery(
                 return Err(first_error);
             }
             stop_python_child_service(service, |running| &mut running.child);
-            ensure_wd_tagger_service_started(service, model_path, tags_path, script_path)?;
+            ensure_wd_tagger_service_started(service, model_path, tags_path, script_path, device, gpu_python, progress)?;
             let running = service
                 .as_mut()
                 .ok_or_else(|| "WD tagger service unavailable after restart".to_string())?;
-            run_wd_tagger_via_service(
+            let retry = run_wd_tagger_via_service(
                 running,
                 image_id,
                 image_path,
                 general_threshold,
                 character_threshold,
-            )
-            .map_err(|second_error| {
+            );
+            *device = running.device.actual_device;
+            report_wd_device(progress, &running.device);
+            retry.map_err(|second_error| {
                 format!(
                     "WD tagger service failed and restart retry also failed. first: {first_error}; second: {second_error}"
                 )
@@ -10274,25 +10555,67 @@ fn ensure_wd_tagger_service_started(
     model_path: &Path,
     tags_path: &Path,
     script_path: &Path,
+    device: &mut WdTaggerDevice,
+    gpu_python: Option<&Path>,
+    progress: &Arc<Mutex<BackgroundScanProgress>>,
 ) -> Result<(), String> {
     let need_restart = match service.as_ref() {
         None => true,
-        Some(existing) => existing.model_path != model_path || existing.tags_path != tags_path,
+        Some(existing) => existing.model_path != model_path
+            || existing.tags_path != tags_path
+            || existing.device.actual_device != *device,
     };
     if !need_restart {
         return Ok(());
     }
     stop_python_child_service(service, |running| &mut running.child);
-    *service = Some(spawn_wd_tagger_service(model_path, tags_path, script_path)?);
+    let mut running = match spawn_wd_tagger_service(model_path, tags_path, script_path, *device, gpu_python) {
+        Ok(running) => running,
+        Err(error) if *device == WdTaggerDevice::Cuda => {
+            *device = WdTaggerDevice::Cpu;
+            let reason = if error.starts_with("CUDA 初始化失败") {
+                error
+            } else {
+                format!("CUDA 服务启动失败：{}", error.chars().take(180).collect::<String>())
+            };
+            let mut running = spawn_wd_tagger_service(model_path, tags_path, script_path, *device, None)
+                .map_err(|cpu_error| format!("{reason} / CPU 启动失败：{cpu_error}"))?;
+            running.device.fallback_reason = Some(reason);
+            running
+        }
+        Err(error) => return Err(error),
+    };
+    *device = running.device.actual_device;
+    report_wd_device(progress, &running.device);
+    running.device.fallback_reason = None;
+    *service = Some(running);
     Ok(())
+}
+
+fn report_wd_device(progress: &Arc<Mutex<BackgroundScanProgress>>, device: &WdDeviceReport) {
+    update_scan_progress(progress, |state| {
+        state.wd_actual_device = Some(device.actual_device);
+        if let Some(reason) = &device.fallback_reason {
+            state.wd_fallback_reason = Some(reason.clone());
+        }
+    });
 }
 
 fn spawn_wd_tagger_service(
     model_path: &Path,
     tags_path: &Path,
     script_path: &Path,
+    device: WdTaggerDevice,
+    gpu_python: Option<&Path>,
 ) -> Result<WdTaggerService, String> {
-    let mut command = python_command();
+    let mut command = match (device, gpu_python) {
+        (WdTaggerDevice::Cuda, Some(path)) => {
+            let mut command = Command::new(path);
+            apply_hidden_child_window(&mut command);
+            command
+        }
+        _ => python_command(),
+    };
     let mut child = command
         .arg("-X")
         .arg("utf8")
@@ -10301,6 +10624,12 @@ fn spawn_wd_tagger_service(
         .arg(model_path)
         .arg("--tags")
         .arg(tags_path)
+        .arg("--provider")
+        .arg(match device {
+            WdTaggerDevice::Cpu => "cpu",
+            WdTaggerDevice::Cuda => "cuda",
+        })
+        .arg("--report-device")
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
@@ -10317,12 +10646,35 @@ fn spawn_wd_tagger_service(
         .take()
         .ok_or_else(|| "WD tagger service stdout unavailable".to_string())?;
 
+    let mut stdout = BufReader::new(stdout);
+    let startup = (|| {
+        let mut line = String::new();
+        stdout.read_line(&mut line)
+            .map_err(|error| format!("读取 WD 服务启动响应失败：{error}"))?;
+        let response: serde_json::Value = serde_json::from_str(&line)
+            .map_err(|error| format!("WD 服务启动响应无效：{error}"))?;
+        if let Some(error) = response.get("error").and_then(|value| value.as_str()) {
+            return Err(error.to_string());
+        }
+        serde_json::from_value(response)
+            .map_err(|error| format!("WD 服务未报告实际设备：{error}"))
+    })();
+    let device = match startup {
+        Ok(device) => device,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+
     Ok(WdTaggerService {
         child,
         stdin,
-        stdout: BufReader::new(stdout),
+        stdout,
         model_path: model_path.to_path_buf(),
         tags_path: tags_path.to_path_buf(),
+        device,
     })
 }
 
@@ -10356,11 +10708,80 @@ fn run_wd_tagger_via_service(
     }
     let value: serde_json::Value = serde_json::from_str(response_line.trim())
         .map_err(|error| format!("Failed to parse WD tagger service response: {error}"))?;
+    if value.get("actualDevice").is_some() {
+        service.device = serde_json::from_value(value.clone())
+            .map_err(|error| format!("Failed to parse WD device report: {error}"))?;
+    }
     if let Some(error_text) = value.get("error").and_then(|item| item.as_str()) {
         return Err(format!("WD tagger service error: {error_text}"));
     }
     serde_json::from_value(value)
         .map_err(|error| format!("Failed to parse WD tagger service output: {error}"))
+}
+
+#[cfg(all(test, windows))]
+mod wd_device_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires local WD model, dictionary, and Python runtimes"]
+    fn tags_an_isolated_library_with_requested_device() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let dir = env::temp_dir().join(format!("illutag-wd-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let database_path = dir.join("library.sqlite");
+        let conn = open_database(&database_path).unwrap();
+        let folder = upsert_folder(&conn, &dir.to_string_lossy(), now_ms()).unwrap();
+        let mut ids = Vec::new();
+        for name in ["001.png", "002.png"] {
+            let path = dir.join(name);
+            fs::copy(root.join("img").join(name), &path).unwrap();
+            let id = path.to_string_lossy().into_owned();
+            let (file_size, modified_at) = source_fingerprint_for_path(&id);
+            upsert_image(&conn, folder, &ScannedImage {
+                path: id.clone(),
+                file_name: name.to_string(),
+                ext: "png".to_string(),
+                width: 448,
+                height: 448,
+                file_size: file_size.unwrap(),
+                modified_at: modified_at.unwrap(),
+                imported_at: now_ms(),
+            }).unwrap();
+            ids.push(id);
+        }
+        let (requested, expected, expect_fallback) = match env::var("ILLUTAG_WD_TEST_DEVICE").as_deref() {
+            Ok("cuda") => (WdTaggerDevice::Cuda, WdTaggerDevice::Cuda, false),
+            Ok("fallback") => (WdTaggerDevice::Cuda, WdTaggerDevice::Cpu, true),
+            _ => (WdTaggerDevice::Cpu, WdTaggerDevice::Cpu, false),
+        };
+        let progress = Arc::new(Mutex::new(BackgroundScanProgress::default()));
+        let service = Arc::new(Mutex::new(None));
+        let flag = Arc::new(Mutex::new(false));
+        let previous_dir = env::current_dir().unwrap();
+        env::set_current_dir(root).unwrap();
+        let result = tag_images_with_wd_model(
+            &database_path, &ids, &progress, &flag, &flag, &service, requested,
+            gpu_runtime::python_for(&dir, false).as_deref(),
+        );
+        release_wd_tagger_service(&service);
+        env::set_current_dir(previous_dir).unwrap();
+        let tagged = conn.query_row(
+            "SELECT COUNT(DISTINCT image_id) FROM image_auto_tags WHERE model_name = ?1",
+            [WD_TAGGER_MODEL_NAME], |row| row.get::<_, i64>(0),
+        ).unwrap();
+        drop(conn);
+        for name in ["001.png", "002.png", "library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+        let _ = fs::remove_dir(&dir);
+
+        result.unwrap();
+        let progress = progress.lock().unwrap();
+        assert_eq!(tagged, 2, "{progress:?}");
+        assert_eq!(progress.wd_actual_device, Some(expected), "{progress:?}");
+        assert_eq!(progress.wd_fallback_reason.is_some(), expect_fallback, "{progress:?}");
+    }
 }
 
 fn save_wd_tagger_result(
@@ -11102,9 +11523,11 @@ fn generate_natural_language_embeddings_once(
     database_path: &Path,
     progress: &Arc<Mutex<NaturalLanguageScanProgress>>,
     clip_vector_cache: &Arc<Mutex<Option<ClipImageVectorCache>>>,
-    clip_image_encoder_service: &Arc<Mutex<Option<ClipImageEncoderService>>>,
-    clip_image_encoder_last_used_at: &Arc<Mutex<i64>>,
-    clip_image_encoder_release_worker_running: &Arc<Mutex<bool>>,
+    clip_vector_cache_load_lock: &Arc<Mutex<()>>,
+    clip_vector_cache_generation: &Arc<AtomicU64>,
+    clip_image_services: &Arc<Mutex<ClipImageServices>>,
+    device: InferenceDevice,
+    gpu_python: Option<&Path>,
     pause_requested: &Arc<Mutex<bool>>,
     stop_requested: &Arc<Mutex<bool>>,
 ) -> Result<i64, String> {
@@ -11157,6 +11580,7 @@ fn generate_natural_language_embeddings_once(
 
     let model_root = resolve_chinese_clip_model_dir(None)?;
     let script_path = resolve_chinese_clip_image_service_script_path()?;
+    let mut device_status = ClipImageDeviceStatus::new(device);
     let mut generated = 0i64;
     let mut skipped = 0i64;
     let mut failed = 0i64;
@@ -11172,8 +11596,15 @@ fn generate_natural_language_embeddings_once(
         }
 
         if !Path::new(&candidate.image_path).is_file() {
+            let _cache_update_guard = clip_vector_cache_load_lock
+                .lock()
+                .map_err(|_| "Clip vector cache load state is locked".to_string())?;
             clear_image_clip_embedding(&conn, &candidate.image_id)?;
-            remove_clip_vector_cache_entry(clip_vector_cache, &candidate.image_id)?;
+            remove_clip_vector_cache_entry(
+                clip_vector_cache,
+                clip_vector_cache_generation,
+                &candidate.image_id,
+            )?;
             skipped += 1;
             processed += 1;
             set_natural_language_scan_progress_counts(progress, processed, generated, skipped, failed);
@@ -11206,27 +11637,18 @@ fn generate_natural_language_embeddings_once(
             continue;
         }
 
-        touch_clip_image_service_last_used(clip_image_encoder_last_used_at);
-        let embedding_result = {
-            let mut image_service_guard = clip_image_encoder_service
-                .lock()
-                .map_err(|_| "Clip image encoder service is locked".to_string())?;
-            run_chinese_clip_image_embedding_via_service_with_recovery(
-                &mut image_service_guard,
-                &model_root,
-                &script_path,
-                &candidate.image_path,
-            )
-        };
-        touch_clip_image_service_last_used(clip_image_encoder_last_used_at);
-        ensure_clip_image_service_idle_reaper_started(
-            clip_image_encoder_service,
-            clip_image_encoder_last_used_at,
-            clip_image_encoder_release_worker_running,
+        let embedding_result = encode_clip_image(
+            clip_image_services, &model_root, &script_path, &candidate.image_path, &mut device_status, gpu_python,
         );
+        update_natural_language_scan_progress(progress, |state| {
+            state.image_device = Some(device_status.clone());
+        });
 
         match embedding_result {
             Ok(vector) => {
+                let _cache_update_guard = clip_vector_cache_load_lock
+                    .lock()
+                    .map_err(|_| "Clip vector cache load state is locked".to_string())?;
                 if let Err(error) = upsert_image_clip_embedding(
                     &conn,
                     &candidate.image_id,
@@ -11242,7 +11664,12 @@ fn generate_natural_language_embeddings_once(
                         PROCESSING_TASK_CLIP_IMAGE,
                         &candidate.image_path,
                     );
-                    upsert_clip_vector_cache_entry(clip_vector_cache, &candidate.image_id, vector.clone());
+                    upsert_clip_vector_cache_entry(
+                        clip_vector_cache,
+                        clip_vector_cache_generation,
+                        &candidate.image_id,
+                        vector.clone(),
+                    );
                     generated += 1;
                 }
             }
@@ -11327,10 +11754,6 @@ fn upsert_image_clip_embedding(
     Ok(())
 }
 
-pub fn warmup_clip_vector_cache(state: &AppState) -> Result<(), String> {
-    ensure_clip_vector_cache_loaded(state)
-}
-
 fn ensure_atmosphere_signature_cache_loaded(state: &AppState) -> Result<(), String> {
     {
         let cache = state
@@ -11380,24 +11803,82 @@ fn ensure_color_signature_cache_loaded(state: &AppState) -> Result<(), String> {
 }
 
 fn ensure_clip_vector_cache_loaded(state: &AppState) -> Result<(), String> {
-    {
-        let cache = state
-            .clip_vector_cache
+    ensure_clip_vector_cache_loaded_with(
+        &state.clip_vector_cache,
+        &state.clip_vector_cache_load_lock,
+        &state.clip_vector_cache_generation,
+        || {
+            let conn = open_database(&state.database_path)?;
+            load_clip_vector_cache_from_database(&conn)
+        },
+    )
+}
+
+fn ensure_clip_vector_cache_loaded_with<F>(
+    cache_state: &Arc<Mutex<Option<ClipImageVectorCache>>>,
+    load_lock: &Arc<Mutex<()>>,
+    generation_state: &Arc<AtomicU64>,
+    mut load: F,
+) -> Result<(), String>
+where
+    F: FnMut() -> Result<ClipImageVectorCache, String>,
+{
+    loop {
+        if cache_state
+            .lock()
+            .map_err(|_| "Clip vector cache state is locked".to_string())?
+            .is_some()
+        {
+            return Ok(());
+        }
+
+        let _load_guard = load_lock
+            .lock()
+            .map_err(|_| "Clip vector cache load state is locked".to_string())?;
+        if cache_state
+            .lock()
+            .map_err(|_| "Clip vector cache state is locked".to_string())?
+            .is_some()
+        {
+            return Ok(());
+        }
+
+        let generation = generation_state.load(AtomicOrdering::Acquire);
+        let loaded = load()?;
+        let mut cache = cache_state
             .lock()
             .map_err(|_| "Clip vector cache state is locked".to_string())?;
         if cache.is_some() {
             return Ok(());
         }
+        if generation_state.load(AtomicOrdering::Acquire) != generation {
+            drop(cache);
+            continue;
+        }
+        *cache = Some(loaded);
+        return Ok(());
     }
+}
 
-    let conn = open_database(&state.database_path)?;
-    let loaded = load_clip_vector_cache_from_database(&conn)?;
-    let mut cache = state
-        .clip_vector_cache
-        .lock()
-        .map_err(|_| "Clip vector cache state is locked".to_string())?;
-    *cache = Some(loaded);
-    Ok(())
+fn with_loaded_clip_vector_cache<T, F>(state: &AppState, mut operation: F) -> Result<T, String>
+where
+    F: FnMut(&ClipImageVectorCache) -> Result<T, String>,
+{
+    loop {
+        ensure_clip_vector_cache_loaded(state)?;
+        let _load_guard = state
+            .clip_vector_cache_load_lock
+            .lock()
+            .map_err(|_| "Clip vector cache load state is locked".to_string())?;
+        let cache_guard = state
+            .clip_vector_cache
+            .lock()
+            .map_err(|_| "Clip vector cache state is locked".to_string())?;
+        let Some(cache) = cache_guard.as_ref() else {
+            continue;
+        };
+        return operation(cache);
+    }
 }
 
 fn clear_optional_cache<T>(cache: &Arc<Mutex<Option<T>>>) {
@@ -11407,7 +11888,11 @@ fn clear_optional_cache<T>(cache: &Arc<Mutex<Option<T>>>) {
 }
 
 fn invalidate_all_similarity_caches(state: &AppState) {
-    clear_optional_cache(&state.clip_vector_cache);
+    invalidate_clip_vector_cache(
+        &state.clip_vector_cache,
+        &state.clip_vector_cache_load_lock,
+        &state.clip_vector_cache_generation,
+    );
     clear_optional_cache(&state.atmosphere_signature_cache);
     clear_optional_cache(&state.color_signature_cache);
 }
@@ -11426,23 +11911,27 @@ fn load_clip_vector_cache_from_database(conn: &Connection) -> Result<ClipImageVe
             ",
         )
         .map_err(|error| format!("Failed to prepare clip vector cache query: {error}"))?;
-    let rows = stmt
-        .query_map(params![CHINESE_CLIP_MODEL_ID, CHINESE_CLIP_MODEL_VERSION], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, Vec<u8>>(3)?,
-            ))
-        })
-        .map_err(|error| format!("Failed to query clip vector cache: {error}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Failed to query clip vector cache: {error}"))?;
-    drop(stmt);
-
     let mut vectors = HashMap::<String, Vec<f32>>::new();
     let mut dimension = 0usize;
-    for (image_id, stored_dimension, normalized_flag, blob) in rows {
+    let mut rows = stmt
+        .query(params![CHINESE_CLIP_MODEL_ID, CHINESE_CLIP_MODEL_VERSION])
+        .map_err(|error| format!("Failed to query clip vector cache: {error}"))?;
+    while let Some(row) = rows
+        .next()
+        .map_err(|error| format!("Failed to read clip vector cache row: {error}"))?
+    {
+        let image_id = row
+            .get::<_, String>(0)
+            .map_err(|error| format!("Failed to read clip vector image id: {error}"))?;
+        let stored_dimension = row
+            .get::<_, i64>(1)
+            .map_err(|error| format!("Failed to read clip vector dimension: {error}"))?;
+        let normalized_flag = row
+            .get::<_, i64>(2)
+            .map_err(|error| format!("Failed to read clip vector normalization flag: {error}"))?;
+        let blob = row
+            .get::<_, Vec<u8>>(3)
+            .map_err(|error| format!("Failed to read clip vector blob: {error}"))?;
         let mut vector = decode_f32_blob(&blob)?;
         if vector.is_empty() {
             continue;
@@ -11473,11 +11962,13 @@ fn load_clip_vector_cache_from_database(conn: &Connection) -> Result<ClipImageVe
 
 fn remove_clip_vector_cache_entry(
     clip_vector_cache: &Arc<Mutex<Option<ClipImageVectorCache>>>,
+    generation: &Arc<AtomicU64>,
     image_id: &str,
 ) -> Result<(), String> {
     let mut cache = clip_vector_cache
         .lock()
         .map_err(|_| "Clip vector cache state is locked".to_string())?;
+    generation.fetch_add(1, AtomicOrdering::AcqRel);
     if let Some(cache) = cache.as_mut() {
         cache.vectors.remove(image_id);
     }
@@ -11486,6 +11977,7 @@ fn remove_clip_vector_cache_entry(
 
 fn upsert_clip_vector_cache_entry(
     clip_vector_cache: &Arc<Mutex<Option<ClipImageVectorCache>>>,
+    generation: &Arc<AtomicU64>,
     image_id: &str,
     vector: Vec<f32>,
 ) {
@@ -11493,6 +11985,7 @@ fn upsert_clip_vector_cache_entry(
         return;
     }
     if let Ok(mut cache) = clip_vector_cache.lock() {
+        generation.fetch_add(1, AtomicOrdering::AcqRel);
         if let Some(cache) = cache.as_mut() {
             if cache.dimension == 0 {
                 cache.dimension = vector.len();
@@ -11502,6 +11995,20 @@ fn upsert_clip_vector_cache_entry(
             }
             cache.vectors.insert(image_id.to_string(), vector);
         }
+    }
+}
+
+fn invalidate_clip_vector_cache(
+    clip_vector_cache: &Arc<Mutex<Option<ClipImageVectorCache>>>,
+    load_lock: &Arc<Mutex<()>>,
+    generation: &Arc<AtomicU64>,
+) {
+    let Ok(_load_guard) = load_lock.lock() else {
+        return;
+    };
+    if let Ok(mut cache) = clip_vector_cache.lock() {
+        generation.fetch_add(1, AtomicOrdering::AcqRel);
+        *cache = None;
     }
 }
 
@@ -11555,71 +12062,22 @@ fn release_wd_tagger_service(service: &Arc<Mutex<Option<WdTaggerService>>>) {
     }
 }
 
-fn release_clip_image_service(service: &Arc<Mutex<Option<ClipImageEncoderService>>>) {
-    if let Ok(mut guard) = service.lock() {
-        stop_python_child_service(&mut *guard, |running| &mut running.child);
-    }
-}
-
-fn touch_clip_image_service_last_used(last_used_at: &Arc<Mutex<i64>>) {
-    if let Ok(mut last_used) = last_used_at.lock() {
-        *last_used = now_ms();
-    }
-}
-
-fn ensure_clip_image_service_idle_reaper_started(
-    service: &Arc<Mutex<Option<ClipImageEncoderService>>>,
-    last_used_at: &Arc<Mutex<i64>>,
-    worker_running: &Arc<Mutex<bool>>,
-) {
-    let should_spawn = if let Ok(mut running) = worker_running.lock() {
-        if *running {
-            false
-        } else {
-            *running = true;
-            true
-        }
-    } else {
-        false
-    };
-    if !should_spawn {
-        return;
-    }
-
-    let service = Arc::clone(service);
-    let last_used_at = Arc::clone(last_used_at);
-    let worker_running = Arc::clone(worker_running);
+fn reap_idle_clip_image_services(services: Arc<Mutex<ClipImageServices>>) {
     thread::spawn(move || {
+        let idle_limit = Duration::from_millis(CLIP_IMAGE_SERVICE_IDLE_RELEASE_MS);
         loop {
             thread::sleep(Duration::from_millis(CLIP_IMAGE_SERVICE_IDLE_CHECK_INTERVAL_MS));
-
-            let last_used = match last_used_at.lock() {
-                Ok(value) => *value,
-                Err(_) => 0,
-            };
-            let now = now_ms();
-            if now.saturating_sub(last_used) < CLIP_IMAGE_SERVICE_IDLE_RELEASE_MS {
-                let has_service = match service.lock() {
-                    Ok(guard) => guard.is_some(),
-                    Err(_) => false,
-                };
-                if has_service {
-                    continue;
+            let Ok(mut services) = services.lock() else { return };
+            let ClipImageServices { cpu, cuda, reaper_running } = &mut *services;
+            for slot in [&mut *cpu, &mut *cuda] {
+                if slot.as_ref().is_some_and(|service| service.last_used.elapsed() >= idle_limit) {
+                    *slot = None;
                 }
-                break;
             }
-            let latest_last_used = match last_used_at.lock() {
-                Ok(value) => *value,
-                Err(_) => 0,
-            };
-            if now_ms().saturating_sub(latest_last_used) >= CLIP_IMAGE_SERVICE_IDLE_RELEASE_MS {
-                release_clip_image_service(&service);
-                break;
+            if cpu.is_none() && cuda.is_none() {
+                *reaper_running = false;
+                return;
             }
-        }
-
-        if let Ok(mut running) = worker_running.lock() {
-            *running = false;
         }
     });
 }
@@ -11716,106 +12174,349 @@ fn spawn_clip_text_service(model_root: &Path, script_path: &Path) -> Result<Clip
     })
 }
 
-fn run_chinese_clip_image_embedding_via_service(
-    image_path: &str,
-    service: &mut ClipImageEncoderService,
-) -> Result<Vec<f32>, String> {
-    let request = serde_json::json!({ "image_path": image_path });
-    let vector = run_clip_service_request(
-        &mut service.stdin,
-        &mut service.stdout,
-        request,
-        "image",
-    )?;
-    if vector.is_empty() {
-        return Err("Clip image response embedding is empty".to_string());
-    }
-    Ok(normalize_vector(&vector))
-}
-
-fn run_chinese_clip_image_embedding_via_service_with_recovery(
-    service: &mut Option<ClipImageEncoderService>,
+fn encode_clip_image(
+    services: &Arc<Mutex<ClipImageServices>>,
     model_root: &Path,
     script_path: &Path,
     image_path: &str,
+    status: &mut ClipImageDeviceStatus,
+    gpu_python: Option<&Path>,
 ) -> Result<Vec<f32>, String> {
-    ensure_clip_image_service_started(service, model_root, script_path)?;
-    let primary = {
-        let running = service
-            .as_mut()
-            .ok_or_else(|| "Clip image encoder service unavailable".to_string())?;
-        run_chinese_clip_image_embedding_via_service(image_path, running)
-    };
-    match primary {
-        Ok(vector) => Ok(vector),
-        Err(first_error) => {
-            if is_fixed_file_processing_error(&first_error) {
-                return Err(first_error);
+    let mut pool = services.lock().map_err(|_| "CLIP 图片服务状态被占用".to_string())?;
+    let mut result = None;
+    if status.requested_device == InferenceDevice::Cuda && status.fallback_reason.is_none() {
+        match run_clip_image_on_device(
+            &mut pool.cuda, model_root, script_path, image_path, InferenceDevice::Cuda, status, gpu_python,
+        ) {
+            Err(ClipImageError::Device(reason)) => {
+                status.fallback_reason = Some(reason.chars().take(180).collect());
+                status.actual_device = None;
             }
-            stop_python_child_service(service, |running| &mut running.child);
-            ensure_clip_image_service_started(service, model_root, script_path)?;
-            let running = service
-                .as_mut()
-                .ok_or_else(|| "Clip image encoder service unavailable after restart".to_string())?;
-            run_chinese_clip_image_embedding_via_service(image_path, running).map_err(|second_error| {
-                format!(
-                    "Clip image encoder failed and restart retry also failed. first: {first_error}; second: {second_error}"
-                )
-            })
+            output => result = Some(output),
+        }
+    }
+    let result = result.unwrap_or_else(|| run_clip_image_on_device(
+        &mut pool.cpu, model_root, script_path, image_path, InferenceDevice::Cpu, status, None,
+    ));
+    if !pool.reaper_running && (pool.cpu.is_some() || pool.cuda.is_some()) {
+        pool.reaper_running = true;
+        reap_idle_clip_image_services(Arc::clone(services));
+    }
+    result.map_err(|error| match error {
+        ClipImageError::Device(message) | ClipImageError::Request(message) => message,
+    })
+}
+
+enum ClipImageError {
+    Device(String),
+    Request(String),
+}
+
+fn run_clip_image_on_device(
+    slot: &mut Option<ClipImageEncoderService>,
+    model_root: &Path,
+    script_path: &Path,
+    image_path: &str,
+    device: InferenceDevice,
+    status: &mut ClipImageDeviceStatus,
+    gpu_python: Option<&Path>,
+) -> Result<Vec<f32>, ClipImageError> {
+    let python = gpu_python.map(Path::to_path_buf).unwrap_or_else(resolve_python_executable_path);
+    if slot.as_ref().is_some_and(|service| service.model_root != model_root || service.python != python) {
+        *slot = None;
+    }
+    let mut first_error = None;
+    loop {
+        if slot.is_none() {
+            *slot = Some(spawn_clip_image_service(model_root, script_path, device, &python).map_err(|error| {
+                if device == InferenceDevice::Cuda {
+                    ClipImageError::Device(format!("CUDA 初始化失败：{error}"))
+                } else {
+                    ClipImageError::Request(error)
+                }
+            })?);
+        }
+        let service = slot.as_mut().expect("CLIP image service has started");
+        status.actual_device = Some(device);
+        let response = exchange_clip_service_request(
+            &mut service.stdin, &mut service.stdout,
+            serde_json::json!({ "image_path": image_path }), "image",
+        );
+        service.last_used = Instant::now();
+
+        if let Ok(value) = &response {
+            if device == InferenceDevice::Cuda && value.get("cudaExecutionError").and_then(|v| v.as_bool()) == Some(true) {
+                let reason = value.get("error").and_then(|v| v.as_str()).unwrap_or("设备执行错误");
+                *slot = None;
+                return Err(ClipImageError::Device(format!("CUDA 推理失败：{reason}")));
+            }
+        }
+        match response.and_then(|value| clip_embedding_from_response(value, "image")) {
+            Ok(vector) if !vector.is_empty() => return Ok(normalize_vector(&vector)),
+            Ok(_) => return Err(ClipImageError::Request("CLIP 图片向量为空".to_string())),
+            Err(error) if is_fixed_file_processing_error(&error) => {
+                return Err(ClipImageError::Request(error));
+            }
+            Err(error) => {
+                *slot = None;
+                if let Some(first) = first_error {
+                    return Err(ClipImageError::Request(format!("{first} / 重试失败：{error}")));
+                }
+                first_error = Some(error);
+            }
         }
     }
 }
 
-fn ensure_clip_image_service_started(
-    service: &mut Option<ClipImageEncoderService>,
-    model_root: &Path,
-    script_path: &Path,
-) -> Result<(), String> {
-    let need_restart = match service.as_ref() {
-        None => true,
-        Some(existing) => existing.model_root != model_root,
-    };
-    if !need_restart {
-        return Ok(());
+impl Drop for ClipImageEncoderService {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
-
-    stop_python_child_service(service, |running| &mut running.child);
-    *service = Some(spawn_clip_image_service(model_root, script_path)?);
-    Ok(())
 }
 
-fn spawn_clip_image_service(model_root: &Path, script_path: &Path) -> Result<ClipImageEncoderService, String> {
-    let mut command = python_command();
+#[cfg(all(test, windows))]
+mod clip_image_device_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires local Chinese-CLIP ONNX and Python runtimes"]
+    fn scans_and_searches_an_isolated_clip_library() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let previous_dir = env::current_dir().unwrap();
+        env::set_current_dir(root).unwrap();
+        let dir = env::temp_dir().join(format!("illutag-clip-{}-{}", std::process::id(), now_ms()));
+        fs::create_dir(&dir).unwrap();
+        let state = AppState {
+            database_path: dir.join("library.sqlite"),
+            data_dir: dir.clone(),
+            ..AppState::default()
+        };
+        let conn = open_database(&state.database_path).unwrap();
+        let folder = upsert_folder(&conn, &dir.to_string_lossy(), now_ms()).unwrap();
+        let mut samples: Vec<_> = fs::read_dir(root.join("img")).unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
+            .collect();
+        samples.sort();
+        let ids: Vec<_> = samples.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        for id in &ids {
+            conn.execute(
+                "INSERT INTO images (id,path,file_name,ext,width,height,file_size,modified_at,imported_at,folder_id) VALUES (?1,?1,?1,'png',1,1,?2,1,1,?3)",
+                params![id, fs::metadata(id).unwrap().len(), folder],
+            ).unwrap();
+        }
+        let scan = |device| {
+            let started = Instant::now();
+            assert!(start_natural_language_scan(&state, device).unwrap());
+            while natural_language_scan_status(&state).unwrap().running {
+                assert!(started.elapsed() < Duration::from_secs(60));
+                thread::sleep(Duration::from_millis(10));
+            }
+            let progress = natural_language_scan_progress(&state).unwrap();
+            assert!(progress.last_error.is_none(), "{progress:?}");
+            eprintln!("[clip-test] scan {:?}, generated {}, {:.1} images/s incl. startup+SQLite",
+                progress.image_device, progress.generated_images,
+                progress.generated_images as f64 / started.elapsed().as_secs_f64());
+            progress
+        };
+        let expected = if env::var_os("ILLUTAG_CLIP_TEST_FALLBACK").is_some() {
+            InferenceDevice::Cpu
+        } else {
+            InferenceDevice::Cuda
+        };
+        assert_eq!(scan(InferenceDevice::Cpu).generated_images as usize, ids.len());
+        assert!(state.clip_vector_cache.lock().unwrap().is_none());
+
+        let query = |mode: &str, device| {
+            let mut status = ClipImageDeviceStatus::new(device);
+            let start = Instant::now();
+            let result = search_gallery_image_ids_by_external_image(
+                Some(ids[0].clone()), None, None, None, Some(mode.to_string()),
+                Some(ids.clone()), Some(12), &mut status, &state,
+            );
+            (result, status, start.elapsed())
+        };
+        for (mode, table, signature) in [
+            ("color", "image_color_signatures", compute_color_signature_from_path(&ids[0]).unwrap()),
+            ("atmosphere", "image_atmosphere_signatures", compute_atmosphere_signature_from_path(&ids[0]).unwrap()),
+        ] {
+            conn.execute(
+                &format!("INSERT INTO {table} VALUES (?1,1,1,?2,1)"),
+                params![ids[0], encode_f32_blob(&signature)],
+            ).unwrap();
+            let (result, status, _) = query(mode, InferenceDevice::Cuda);
+            assert_eq!(result.unwrap(), ids[..1]);
+            assert!(status.actual_device.is_none());
+        }
+        assert!(state.clip_vector_cache.lock().unwrap().is_none());
+
+        let text_search = || search_gallery_image_ids_by_natural_language(
+            "软件界面".to_string(), Some(ids.clone()), &state,
+        ).unwrap();
+        let baseline = text_search();
+        assert_eq!(baseline.len(), ids.len());
+        let cpu_vectors = state.clip_vector_cache.lock().unwrap().take().unwrap().vectors;
+        for id in &ids {
+            clear_image_clip_embedding(&conn, id).unwrap();
+        }
+        let gpu_scan = scan(InferenceDevice::Cuda);
+        assert_eq!(gpu_scan.generated_images as usize, ids.len());
+        assert_eq!(gpu_scan.image_device.unwrap().actual_device, Some(expected));
+        assert!(state.clip_vector_cache.lock().unwrap().is_none());
+        for id in ids.iter().take(ids.len() / 2) {
+            upsert_image_clip_embedding(&conn, id, &cpu_vectors[id], 1).unwrap();
+        }
+        assert_eq!(text_search()[..3], baseline[..3]);
+
+        // Include 30k stored vectors in the cold-load measurement, with deterministic synthetic IDs.
+        conn.execute_batch(&format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<30000)
+             INSERT INTO images (id,path,file_name,ext,width,height,file_size,modified_at,imported_at,folder_id)
+             SELECT 'synthetic-' || i,'synthetic-' || i,'synthetic','png',1,1,1,1,1,{folder} FROM n;"
+        )).unwrap();
+        conn.execute(
+            "INSERT INTO image_clip_embeddings
+             SELECT i.id, e.model_id, e.model_version, e.dimension, e.normalized, e.vector_blob, e.source_modified_at, e.updated_at
+             FROM images i CROSS JOIN image_clip_embeddings e WHERE i.id LIKE 'synthetic-%' AND e.image_id = ?1",
+            [&ids[1]],
+        ).unwrap();
+
+        for (device, actual) in [(InferenceDevice::Cpu, InferenceDevice::Cpu), (InferenceDevice::Cuda, expected)] {
+            *state.clip_vector_cache.lock().unwrap() = None;
+            {
+                let mut pool = state.clip_image_services.lock().unwrap();
+                pool.cpu = None;
+                pool.cuda = None;
+            }
+            for phase in ["cold", "warm"] {
+                let (result, status, elapsed) = query("default", device);
+                let ranked = result.unwrap();
+                assert_eq!(ranked.len(), ids.len());
+                assert_eq!(ranked[0], ids[0]);
+                assert_eq!(status.actual_device, Some(actual));
+                assert_eq!(status.fallback_reason.is_some(), device != actual);
+                assert_eq!(state.clip_vector_cache.lock().unwrap().as_ref().unwrap().vectors.len(), 30000 + ids.len());
+                eprintln!("[clip-test] search {phase}, {status:?}, {:.1} ms", elapsed.as_secs_f64() * 1000.0);
+            }
+        }
+        if expected == InferenceDevice::Cuda {
+            let (cpu, _, _) = query("default", InferenceDevice::Cpu);
+            assert_eq!(cpu.unwrap()[0], ids[0]);
+            let pool = state.clip_image_services.lock().unwrap();
+            let pids = (pool.cpu.as_ref().unwrap().child.id(), pool.cuda.as_ref().unwrap().child.id());
+            drop(pool);
+
+            let bad = dir.join("truncated.jpg");
+            image::open(&ids[1]).unwrap().to_rgb8().save(&bad).unwrap();
+            let bytes = fs::read(&bad).unwrap();
+            fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
+            let mut status = ClipImageDeviceStatus::new(InferenceDevice::Cuda);
+            let model = resolve_chinese_clip_model_dir(None).unwrap();
+            let script = resolve_chinese_clip_image_service_script_path().unwrap();
+            let error = encode_clip_image(&state.clip_image_services, &model, &script, &bad.to_string_lossy(), &mut status, gpu_runtime::python_for(&dir, true).as_deref()).unwrap_err();
+            assert!(is_fixed_file_processing_error(&error), "{error}");
+            assert!(status.fallback_reason.is_none());
+            assert_eq!(query("default", InferenceDevice::Cuda).0.unwrap()[0], ids[0]);
+            let pool = state.clip_image_services.lock().unwrap();
+            assert_eq!(pids, (pool.cpu.as_ref().unwrap().child.id(), pool.cuda.as_ref().unwrap().child.id()));
+            fs::remove_file(bad).unwrap();
+        }
+
+        let extra_id = "added-while-cache-is-warm";
+        let extra = dir.join("extra.png");
+        fs::copy(&ids[0], &extra).unwrap();
+        conn.execute(
+            "INSERT INTO images (id,path,file_name,ext,width,height,file_size,modified_at,imported_at,folder_id)
+             VALUES (?1,?2,'extra.png','png',1,1,?3,1,1,?4)",
+            params![extra_id, extra.to_str().unwrap(), fs::metadata(&extra).unwrap().len(), folder],
+        ).unwrap();
+        // The synthetic rows are only for measuring cold reads, not real scan candidates.
+        conn.execute("DELETE FROM images WHERE id LIKE 'synthetic-%'", []).unwrap();
+        assert_eq!(scan(InferenceDevice::Cpu).generated_images, 1);
+        assert!(state.clip_vector_cache.lock().unwrap().as_ref().unwrap().vectors.contains_key(extra_id));
+        fs::remove_file(extra).unwrap();
+
+        // Exercise Rust's typed execution-error fallback without inducing an actual GPU fault.
+        let mock = dir.join("mock_image_service.py");
+        fs::write(&mock, r#"
+import json
+import sys
+device = sys.argv[sys.argv.index("--provider") + 1]
+print(json.dumps({"actualDevice": device}), flush=True)
+for line in sys.stdin:
+    if device == "cuda":
+        print(json.dumps({"error": "simulated CUDA fault", "cudaExecutionError": True}), flush=True)
+        break
+    print(json.dumps({"embedding": [1.0, 0.0]}), flush=True)
+"#).unwrap();
+        let mock_services = Arc::new(Mutex::new(ClipImageServices::default()));
+        let mut status = ClipImageDeviceStatus::new(InferenceDevice::Cuda);
+        for _ in 0..2 {
+            assert_eq!(encode_clip_image(&mock_services, &dir, &mock, &ids[0], &mut status, gpu_runtime::python_for(&dir, true).as_deref()).unwrap(), [1.0, 0.0]);
+            assert_eq!(status.actual_device, Some(InferenceDevice::Cpu));
+            assert!(status.fallback_reason.as_ref().unwrap().contains("simulated CUDA fault"));
+            assert!(mock_services.lock().unwrap().cuda.is_none());
+        }
+        mock_services.lock().unwrap().cpu = None;
+        fs::remove_file(mock).unwrap();
+        {
+            let mut pool = state.clip_image_services.lock().unwrap();
+            pool.cpu = None;
+            pool.cuda = None;
+        }
+        stop_python_child_service(&mut *state.clip_text_encoder_service.lock().unwrap(), |service| &mut service.child);
+        drop(conn);
+        drop(state);
+        for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+        let _ = fs::remove_dir(dir);
+        env::set_current_dir(previous_dir).unwrap();
+    }
+}
+
+fn spawn_clip_image_service(
+    model_root: &Path,
+    script_path: &Path,
+    device: InferenceDevice,
+    python: &Path,
+) -> Result<ClipImageEncoderService, String> {
+    let mut command = Command::new(python);
+    apply_hidden_child_window(&mut command);
+    let provider = match device {
+        InferenceDevice::Cpu => "cpu",
+        InferenceDevice::Cuda => "cuda",
+    };
     let mut child = command
-        .arg("-X")
-        .arg("utf8")
+        .args(["-X", "utf8"])
         .arg(script_path)
         .arg("--model-dir")
         .arg(model_root)
-        .arg("--provider")
-        .arg("cpu")
+        .args(["--provider", provider, "--report-device"])
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|error| format!("Failed to start clip image encoder service: {error}"))?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "Clip image encoder stdin unavailable".to_string())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Clip image encoder stdout unavailable".to_string())?;
-
-    Ok(ClipImageEncoderService {
-        child,
-        stdin,
-        stdout: BufReader::new(stdout),
-        model_root: model_root.to_path_buf(),
-    })
+        .map_err(|error| format!("启动 CLIP 图片服务失败：{error}"))?;
+    let stdin = child.stdin.take().expect("piped CLIP stdin");
+    let stdout = child.stdout.take().expect("piped CLIP stdout");
+    let mut service = ClipImageEncoderService {
+        python: python.to_path_buf(),
+        child, stdin, stdout: BufReader::new(stdout),
+        model_root: model_root.to_path_buf(), last_used: Instant::now(),
+    };
+    let report = read_clip_service_response(&mut service.stdout, "image startup")?;
+    if let Some(error) = report.get("error").and_then(|v| v.as_str()) {
+        return Err(error.to_string());
+    }
+    let actual = report.get("actualDevice").and_then(|v| InferenceDevice::deserialize(v).ok());
+    if actual != Some(device) {
+        return Err("CLIP 图片服务未启用请求的设备".to_string());
+    }
+    Ok(service)
 }
 
 fn run_clip_service_request(
@@ -11824,12 +12525,25 @@ fn run_clip_service_request(
     request: serde_json::Value,
     mode: &str,
 ) -> Result<Vec<f32>, String> {
+    let value = exchange_clip_service_request(stdin, stdout, request, mode)?;
+    clip_embedding_from_response(value, mode)
+}
+
+fn exchange_clip_service_request(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    request: serde_json::Value,
+    mode: &str,
+) -> Result<serde_json::Value, String> {
     stdin
         .write_all(request.to_string().as_bytes())
         .and_then(|_| stdin.write_all(b"\n"))
         .and_then(|_| stdin.flush())
         .map_err(|error| format!("Failed to write clip {mode} request: {error}"))?;
+    read_clip_service_response(stdout, mode)
+}
 
+fn read_clip_service_response(stdout: &mut BufReader<ChildStdout>, mode: &str) -> Result<serde_json::Value, String> {
     let mut response_line = String::new();
     stdout
         .read_line(&mut response_line)
@@ -11837,8 +12551,11 @@ fn run_clip_service_request(
     if response_line.trim().is_empty() {
         return Err(format!("Clip {mode} encoder returned empty response"));
     }
-    let value: serde_json::Value = serde_json::from_str(response_line.trim())
-        .map_err(|error| format!("Invalid clip {mode} response: {error}"))?;
+    serde_json::from_str(response_line.trim())
+        .map_err(|error| format!("Invalid clip {mode} response: {error}"))
+}
+
+fn clip_embedding_from_response(value: serde_json::Value, mode: &str) -> Result<Vec<f32>, String> {
     if let Some(error_text) = value.get("error").and_then(|item| item.as_str()) {
         return Err(format!("Clip {mode} encoder error: {error_text}"));
     }

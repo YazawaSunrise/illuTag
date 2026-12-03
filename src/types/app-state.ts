@@ -82,3 +82,15 @@ export type BoardWorldBounds = {
   maxX: number
   maxY: number
 }
+export type ClipImageDeviceStatus = {
+  requestedDevice: 'cpu' | 'cuda'
+  actualDevice: 'cpu' | 'cuda' | null
+  fallbackReason?: string | null
+}
+
+export function formatClipImageDevice(status?: ClipImageDeviceStatus | null) {
+  if (!status?.actualDevice) return ''
+  const actual = status.actualDevice === 'cuda' ? 'NVIDIA GPU' : 'CPU'
+  if (status.fallbackReason) return `CLIP 图片编码：${actual}（${status.fallbackReason}）`
+  return `CLIP 图片编码：${actual}`
+}

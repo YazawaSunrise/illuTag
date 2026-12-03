@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 
 type ThemeMode = 'light' | 'dark'
 export type FolderImageDropMode = 'copy' | 'move'
+export type InferenceDevice = 'cpu' | 'cuda'
 
 type UseAppSettingsOptions = {
   sidebarPinnedStorageKey?: string
@@ -24,6 +25,7 @@ const defaultKeys = {
   showGalleryScrollbar: 'illutag.showGalleryScrollbar',
   galleryScrollbarSidebarMode: 'illutag.galleryScrollbarSidebarMode',
   folderImageDropMode: 'illutag.folderImageDropMode',
+  inferenceDevice: 'illutag.inferenceDevice',
 }
 
 export function useAppSettings(options: UseAppSettingsOptions = {}) {
@@ -51,6 +53,7 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
   const showGalleryScrollbar = ref(false)
   const galleryScrollbarSidebarMode = ref<'hidden' | 'fixed'>('hidden')
   const folderImageDropMode = ref<FolderImageDropMode>('copy')
+  const inferenceDevice = ref<InferenceDevice>('cpu')
 
   function applyTheme(value: ThemeMode) {
     document.documentElement.dataset.theme = value
@@ -71,6 +74,19 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
       localStorage.getItem(galleryScrollbarSidebarModeStorageKey) === 'fixed' ? 'fixed' : 'hidden'
     folderImageDropMode.value =
       localStorage.getItem(defaultKeys.folderImageDropMode) === 'move' ? 'move' : 'copy'
+    const storedDevice = localStorage.getItem(defaultKeys.inferenceDevice)
+    if (storedDevice === 'cpu' || storedDevice === 'cuda') {
+      inferenceDevice.value = storedDevice
+    } else {
+      const legacyDevices = [
+        localStorage.getItem('illutag.wdTaggerDevice'),
+        localStorage.getItem('illutag.clipImageDevice'),
+      ]
+      inferenceDevice.value = legacyDevices.includes('cuda') ? 'cuda' : 'cpu'
+      if (legacyDevices.some(value => value === 'cpu' || value === 'cuda')) {
+        setInferenceDevice(inferenceDevice.value)
+      }
+    }
     applyTheme(themeMode.value)
   }
 
@@ -109,6 +125,11 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
   function setFolderImageDropMode(value: FolderImageDropMode) {
     folderImageDropMode.value = value
     localStorage.setItem(defaultKeys.folderImageDropMode, value)
+  }
+
+  function setInferenceDevice(value: InferenceDevice) {
+    inferenceDevice.value = value
+    localStorage.setItem(defaultKeys.inferenceDevice, value)
   }
 
   watch(sidebarPinned, (value) => {
@@ -154,6 +175,7 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
     showGalleryScrollbar,
     galleryScrollbarSidebarMode,
     folderImageDropMode,
+    inferenceDevice,
     initAppSettingsFromStorage,
     setSidebarPinned,
     setAutoHideTitlebarInWindowMode,
@@ -164,5 +186,6 @@ export function useAppSettings(options: UseAppSettingsOptions = {}) {
     setShowGalleryScrollbar,
     setGalleryScrollbarSidebarMode,
     setFolderImageDropMode,
+    setInferenceDevice,
   }
 }

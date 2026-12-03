@@ -1,4 +1,6 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import type { InferenceDevice } from './useAppSettings'
+import { formatClipImageDevice, type ClipImageDeviceStatus } from '../types/app-state'
 import type { GalleryImage, GalleryLayoutItem } from '../types/gallery'
 
 type KnownAutoTagSuggestion = {
@@ -46,6 +48,7 @@ type LibraryStoreLike = {
 }
 
 type UseGallerySearchOptions<TLibraryStore extends LibraryStoreLike> = {
+  getInferenceDevice: () => InferenceDevice
   library: Ref<TLibraryStore>
   folderScopedImages: Ref<GalleryImage[]>
   activeUserFolderId: Ref<number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash'>
@@ -86,6 +89,7 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
   const searchConfidenceMax = ref(1)
   const searchRunning = ref(false)
   const searchError = ref('')
+  const externalImageDeviceNotice = ref('')
   const isSearchFocused = ref(false)
   const isSearchPointerInside = ref(false)
   const searchRevealMode = ref<'inline' | 'hidden' | 'floating'>('inline')
@@ -234,6 +238,7 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
   )
 
   function clearExternalImageQueryPreview() {
+    externalImageDeviceNotice.value = ''
     if (externalImageQueryObjectUrl.value) {
       URL.revokeObjectURL(externalImageQueryObjectUrl.value)
       externalImageQueryObjectUrl.value = null
@@ -571,6 +576,7 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
   }
 
   function setExternalImageSearchType(value: 'default' | 'atmosphere' | 'color') {
+    externalImageDeviceNotice.value = ''
     externalImageSearchType.value = value
     if (searchMode.value === 'image') {
       queueGallerySearchExecution(60)
@@ -704,7 +710,10 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
   }
 
   async function runGallerySearch() {
+    externalImageDeviceNotice.value = ''
     if (searchMode.value === 'image') {
+      const device = options.getInferenceDevice()
+      const searchType = externalImageSearchType.value
       const token = searchRequestToken.value + 1
       searchRequestToken.value = token
       searchRunning.value = true
@@ -724,16 +733,22 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
           (options.activeUserFolderId.value === 'trash'
             ? []
             : options.folderScopedImages.value.map((image) => image.id))
-        const rankedIds = await invoke<string[]>('search_gallery_image_ids_by_external_image_command', {
+        const { ids: rankedIds, imageDevice } = await invoke<{
+          ids: string[]
+          imageDevice: ClipImageDeviceStatus | null
+        }>('search_gallery_image_ids_by_external_image_command', {
           imagePath: queryPath || null,
           imageUrl: queryPath ? null : queryUrl || null,
           imageBytes: queryPath ? null : queryBytes,
           imageBase64: null,
-          searchType: externalImageSearchType.value,
+          searchType,
+          device,
+          reportDevice: true,
           candidateImageIds,
           limit: 600,
         })
         if (token !== searchRequestToken.value) return
+        externalImageDeviceNotice.value = formatClipImageDevice(imageDevice)
         externalImageRankedImageIds.value = rankedIds
         searchResultImageIds.value = null
         naturalLanguageRankedImageIds.value = null
@@ -1019,6 +1034,7 @@ export function useGallerySearch<TLibraryStore extends LibraryStoreLike>(
     searchConfidenceMax,
     searchRunning,
     searchError,
+    externalImageDeviceNotice,
     isSearchFocused,
     isSearchPointerInside,
     searchRevealMode,

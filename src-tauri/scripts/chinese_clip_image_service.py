@@ -1,7 +1,11 @@
 import argparse
+from contextlib import redirect_stdout
 import json
 import os
+from pathlib import Path
+from runpy import run_path
 import sys
+import time
 
 try:
     import numpy as np
@@ -24,14 +28,31 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Chinese-CLIP image encoder service")
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--provider", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--report-device", action="store_true")
+    parser.add_argument("--profile-prefix", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
-def pick_providers(provider: str):
-    available = ort.get_available_providers()
-    if provider == "cuda" and "CUDAExecutionProvider" in available:
-        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    return ["CPUExecutionProvider"]
+def create_session(path, provider, profile_prefix):
+    options = ort.SessionOptions()
+    if profile_prefix:
+        options.enable_profiling = True
+        options.profile_file_prefix = profile_prefix
+    providers = ["CPUExecutionProvider"]
+    with redirect_stdout(sys.stderr):
+        if provider == "cuda":
+            if "CUDAExecutionProvider" not in ort.get_available_providers():
+                raise RuntimeError("ONNX Runtime 未提供 CUDA")
+            run_path(str(Path(__file__).with_name("gpu_runtime.py")))["configure_cuda_dlls"](ort)
+            providers.insert(0, ("CUDAExecutionProvider", {
+                "use_tf32": "0", "cudnn_conv_algo_search": "HEURISTIC",
+            }))
+        session = ort.InferenceSession(path, sess_options=options, providers=providers)
+    actual = "cuda" if session.get_providers()[0] == "CUDAExecutionProvider" else "cpu"
+    if actual != provider:
+        raise RuntimeError("CUDA 未启用，请检查 CUDA/cuDNN 运行库")
+    session.disable_fallback()
+    return session, actual
 
 
 def l2_normalize(x: np.ndarray) -> np.ndarray:
@@ -82,9 +103,10 @@ def main():
     if not os.path.isfile(image_onnx):
         raise RuntimeError(f"Image ONNX not found: {image_onnx}")
 
-    providers = pick_providers(args.provider)
     pre_cfg = load_image_preprocessor_config(model_dir)
-    session = ort.InferenceSession(image_onnx, providers=providers)
+    session, actual = create_session(image_onnx, args.provider, args.profile_prefix)
+    if args.report_device:
+        print(json.dumps({"actualDevice": actual}), flush=True)
 
     for line in sys.stdin:
         line = line.strip()
@@ -100,17 +122,32 @@ def main():
                 print(json.dumps({"error": f"Image not found: {image_path}"}, ensure_ascii=False), flush=True)
                 continue
 
+            start = time.perf_counter()
             pixel_values = preprocess_image(image_path, pre_cfg)
-            image_features = session.run(
-                None,
-                {"pixel_values": pixel_values.astype(np.float32)},
-            )[0].astype(np.float32)
+            preprocessed = time.perf_counter()
+            try:
+                image_features = session.run(None, {"pixel_values": pixel_values})[0].astype(np.float32)
+            except Exception as error:
+                message = str(error)
+                cuda_failure = actual == "cuda" and (
+                    type(error).__name__ == "EPFail"
+                    or any(marker in message.lower() for marker in ("cuda", "cudnn", "cublas", "cufft"))
+                )
+                print(json.dumps({
+                    "error": message, "cudaExecutionError": cuda_failure,
+                }, ensure_ascii=False), flush=True)
+                if cuda_failure:
+                    break
+                continue
+            inferred = time.perf_counter()
             image_features = l2_normalize(image_features)[0]
             print(
                 json.dumps(
                     {
                         "embedding": image_features.astype(np.float32).tolist(),
                         "dimension": int(image_features.shape[0]),
+                        "preprocessMs": (preprocessed - start) * 1000,
+                        "inferenceMs": (inferred - preprocessed) * 1000,
                     },
                     ensure_ascii=False,
                 ),
@@ -118,6 +155,9 @@ def main():
             )
         except Exception as error:
             print(json.dumps({"error": str(error)}, ensure_ascii=False), flush=True)
+
+    if args.profile_prefix:
+        session.end_profiling()
 
 
 if __name__ == "__main__":
