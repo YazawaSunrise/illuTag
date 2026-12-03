@@ -5,19 +5,24 @@ import Close from '@icon-park/vue-next/es/icons/Close'
 import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
 import Copy from '@icon-park/vue-next/es/icons/Copy'
 import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Down from '@icon-park/vue-next/es/icons/Down'
+import Edit from '@icon-park/vue-next/es/icons/Edit'
 import Export from '@icon-park/vue-next/es/icons/Export'
 import Filter from '@icon-park/vue-next/es/icons/Filter'
 import FolderClose from '@icon-park/vue-next/es/icons/FolderClose'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
 import FolderWithdrawal from '@icon-park/vue-next/es/icons/FolderWithdrawal'
+import Inbox from '@icon-park/vue-next/es/icons/Inbox'
 import Like from '@icon-park/vue-next/es/icons/Like'
 import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
 import ListCheckbox from '@icon-park/vue-next/es/icons/ListCheckbox'
 import MoreApp from '@icon-park/vue-next/es/icons/MoreApp'
 import Plus from '@icon-park/vue-next/es/icons/Plus'
 import Pushpin from '@icon-park/vue-next/es/icons/Pushpin'
+import Search from '@icon-park/vue-next/es/icons/Search'
 import Tag from '@icon-park/vue-next/es/icons/Tag'
 import Undo from '@icon-park/vue-next/es/icons/Undo'
+import Up from '@icon-park/vue-next/es/icons/Up'
 import UpdateRotation from '@icon-park/vue-next/es/icons/UpdateRotation'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useGpuRuntime } from './composables/useGpuRuntime'
@@ -1679,16 +1684,61 @@ const activeTagManagerFolder = computed(() =>
 
 const tagManagerDraggingTagText = ref<string | null>(null)
 const tagManagerDragOverFolderId = ref<number | null>(null)
+const tagManagerDragOverUnclassified = ref(false)
 const tagManagerTagContextMenu = ref<{ tagText: string; x: number; y: number } | null>(null)
+const tagManagerFolderContextMenu = ref<{ folderId: number; x: number; y: number } | null>(null)
+const tagManagerSearchQuery = ref('')
+const tagManagerPoolExpanded = ref(false)
+const tagManagerRenamingFolderId = ref<number | null>(null)
+const tagManagerRenameDraft = ref('')
+let isCancellingTagManagerRename = false
+let tagManagerRenameInputEl: HTMLInputElement | null = null
 
-const activeTagManagerFolderNameForHint = computed(() => activeTagManagerFolder.value?.name ?? '')
+function setTagManagerRenameInputRef(el: unknown) {
+  tagManagerRenameInputEl = el instanceof HTMLInputElement ? el : null
+}
 
-const activeTagManagerFolderTags = computed(() => activeTagManagerFolder.value?.tags ?? [])
+const tagManagerTotalCount = computed(
+  () =>
+    tagManagerUnclassifiedTags.value.length +
+    tagManagerFolders.value.reduce((sum, folder) => sum + folder.tags.length, 0),
+)
+
+const tagManagerNormalizedQuery = computed(() => tagManagerSearchQuery.value.trim().toLowerCase())
+
+const tagManagerMainBaseTags = computed(() =>
+  activeTagManagerFolder.value ? activeTagManagerFolder.value.tags : tagManagerUnclassifiedTags.value,
+)
+
+const filteredTagManagerMainTags = computed(() => {
+  const query = tagManagerNormalizedQuery.value
+  if (!query) return tagManagerMainBaseTags.value
+  return tagManagerMainBaseTags.value.filter((tag) => tag.toLowerCase().includes(query))
+})
+
+const filteredTagManagerPoolTags = computed(() => {
+  const query = tagManagerNormalizedQuery.value
+  if (!query) return tagManagerUnclassifiedTags.value
+  return tagManagerUnclassifiedTags.value.filter((tag) => tag.toLowerCase().includes(query))
+})
+
 const tagManagerTagContextMenuStyle = computed(() => {
   if (!tagManagerTagContextMenu.value) return {}
+  const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 196 : tagManagerTagContextMenu.value.x
+  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 64 : tagManagerTagContextMenu.value.y
   return {
-    left: `${tagManagerTagContextMenu.value.x}px`,
-    top: `${tagManagerTagContextMenu.value.y}px`,
+    left: `${Math.max(8, Math.min(tagManagerTagContextMenu.value.x, maxLeft))}px`,
+    top: `${Math.max(8, Math.min(tagManagerTagContextMenu.value.y, maxTop))}px`,
+  }
+})
+
+const tagManagerFolderContextMenuStyle = computed(() => {
+  if (!tagManagerFolderContextMenu.value) return {}
+  const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 196 : tagManagerFolderContextMenu.value.x
+  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 108 : tagManagerFolderContextMenu.value.y
+  return {
+    left: `${Math.max(8, Math.min(tagManagerFolderContextMenu.value.x, maxLeft))}px`,
+    top: `${Math.max(8, Math.min(tagManagerFolderContextMenu.value.y, maxTop))}px`,
   }
 })
 const tagManagerDragGhostEl = ref<HTMLElement | null>(null)
@@ -1724,10 +1774,15 @@ function endTagManagerTagDrag() {
   clearTagManagerDragGhost()
   tagManagerDraggingTagText.value = null
   tagManagerDragOverFolderId.value = null
+  tagManagerDragOverUnclassified.value = false
 }
 
 function closeTagManagerTagContextMenu() {
   tagManagerTagContextMenu.value = null
+}
+
+function closeTagManagerFolderContextMenu() {
+  tagManagerFolderContextMenu.value = null
 }
 
 function openTagManagerTagContextMenu(tagText: string, event: MouseEvent) {
@@ -1735,8 +1790,21 @@ function openTagManagerTagContextMenu(tagText: string, event: MouseEvent) {
   if (!normalized) return
   event.preventDefault()
   event.stopPropagation()
+  closeTagManagerFolderContextMenu()
   tagManagerTagContextMenu.value = {
     tagText: normalized,
+    x: event.clientX,
+    y: event.clientY,
+  }
+}
+
+function openTagManagerFolderContextMenu(folderId: number, event: MouseEvent) {
+  event.preventDefault()
+  event.stopPropagation()
+  closeTagManagerTagContextMenu()
+  cancelTagManagerFolderRename()
+  tagManagerFolderContextMenu.value = {
+    folderId,
     x: event.clientX,
     y: event.clientY,
   }
@@ -1749,10 +1817,57 @@ async function deleteTagManagerTagFromContextMenu() {
   await deleteTagManagerTag(current.tagText)
 }
 
+async function startTagManagerFolderRename(folder: { id: number; name: string }) {
+  closeTagManagerFolderContextMenu()
+  isCancellingTagManagerRename = false
+  tagManagerRenamingFolderId.value = folder.id
+  tagManagerRenameDraft.value = folder.name
+  await nextTick()
+  tagManagerRenameInputEl?.focus()
+  tagManagerRenameInputEl?.select()
+}
+
+async function renameTagManagerFolderFromContextMenu() {
+  const current = tagManagerFolderContextMenu.value
+  if (!current) return
+  const folder = tagManagerFolders.value.find((item) => item.id === current.folderId)
+  closeTagManagerFolderContextMenu()
+  if (!folder) return
+  await startTagManagerFolderRename(folder)
+}
+
+async function commitTagManagerFolderRename(folderId: number) {
+  if (isCancellingTagManagerRename || tagManagerRenamingFolderId.value !== folderId) return
+  const nextName = tagManagerRenameDraft.value.trim()
+  const currentFolder = tagManagerFolders.value.find((item) => item.id === folderId)
+  tagManagerRenamingFolderId.value = null
+  tagManagerRenameDraft.value = ''
+  if (!nextName || !currentFolder || nextName === currentFolder.name) return
+  await renameTagManagerFolder(folderId, nextName)
+}
+
+function cancelTagManagerFolderRename() {
+  isCancellingTagManagerRename = true
+  tagManagerRenamingFolderId.value = null
+  tagManagerRenameDraft.value = ''
+}
+
+async function deleteTagManagerFolderFromContextMenu() {
+  const current = tagManagerFolderContextMenu.value
+  if (!current) return
+  const { folderId } = current
+  closeTagManagerFolderContextMenu()
+  if (tagManagerRenamingFolderId.value === folderId) {
+    cancelTagManagerFolderRename()
+  }
+  await deleteTagManagerFolder(folderId)
+}
+
 function onTagManagerFolderDragOver(folderId: number, event: DragEvent) {
   if (!tagManagerDraggingTagText.value) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  tagManagerDragOverUnclassified.value = false
   tagManagerDragOverFolderId.value = folderId
 }
 
@@ -1770,6 +1885,43 @@ async function onTagManagerFolderDrop(folderId: number, event: DragEvent) {
   if (!tagText) return
   await assignTagToFolder(tagText, folderId)
   tagManagerDraggingTagText.value = null
+}
+
+function onTagManagerUnclassifiedDragOver(event: DragEvent) {
+  if (!tagManagerDraggingTagText.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  tagManagerDragOverFolderId.value = null
+  tagManagerDragOverUnclassified.value = true
+}
+
+function onTagManagerUnclassifiedDragLeave() {
+  tagManagerDragOverUnclassified.value = false
+}
+
+async function onTagManagerUnclassifiedDrop(event: DragEvent) {
+  event.preventDefault()
+  const text = event.dataTransfer?.getData('text/plain')?.trim() ?? ''
+  const tagText = text || tagManagerDraggingTagText.value || ''
+  tagManagerDragOverUnclassified.value = false
+  if (!tagText) return
+  if (!tagManagerUnclassifiedTags.value.includes(tagText)) {
+    await unassignTag(tagText)
+  }
+  tagManagerDraggingTagText.value = null
+}
+
+async function handleTagManagerAddTag() {
+  await createTagManagerTag(activeTagManagerFolder.value ? activeTagManagerFolder.value.id : null)
+}
+
+function handleTagManagerClose() {
+  closeTagManager()
+  endTagManagerTagDrag()
+  closeTagManagerTagContextMenu()
+  closeTagManagerFolderContextMenu()
+  cancelTagManagerFolderRename()
+  tagManagerSearchQuery.value = ''
 }
 
 const {
@@ -2119,6 +2271,7 @@ const {
   closeTagManager,
   reloadTagManagementState,
   createTagManagerFolder,
+  renameTagManagerFolder,
   createTagManagerTag,
   deleteTagManagerTag,
   assignTagToFolder,
@@ -2276,6 +2429,7 @@ onMounted(async () => {
   window.addEventListener('click', closeImageDetailContextMenu)
   window.addEventListener('click', closeGalleryImageContextMenu)
   window.addEventListener('click', closeTagManagerTagContextMenu)
+  window.addEventListener('click', closeTagManagerFolderContextMenu)
   window.addEventListener('mouseout', onWindowMouseOut)
   window.addEventListener('keydown', handleGlobalKeydown)
   void refreshBackgroundScanStatus()
@@ -2422,6 +2576,7 @@ onUnmounted(() => {
   window.removeEventListener('click', closeImageDetailContextMenu)
   window.removeEventListener('click', closeGalleryImageContextMenu)
   window.removeEventListener('click', closeTagManagerTagContextMenu)
+  window.removeEventListener('click', closeTagManagerFolderContextMenu)
   window.removeEventListener('mouseout', onWindowMouseOut)
   window.removeEventListener('keydown', handleGlobalKeydown)
   closeImportLibraryFolderPicker(null)
@@ -2914,9 +3069,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     cancelReferenceBoardRename()
     closeReferenceBoardCanvasMenu()
     closeImportLibraryFolderPicker(null)
-    closeTagManager()
-    endTagManagerTagDrag()
-    closeTagManagerTagContextMenu()
+    handleTagManagerClose()
     closeImageDetail()
     closeRemoveFromFolderConfirm()
     closeGalleryImageContextMenu()
@@ -5734,17 +5887,19 @@ console.info(
     <div
       v-if="tagManagerOpen"
       class="tag-manager-layer"
-      @click="
-        closeTagManager();
-        endTagManagerTagDrag();
-        closeTagManagerTagContextMenu();
-      "
+      @click="handleTagManagerClose()"
     >
-      <article class="tag-manager-modal" @click.stop>
-        <header class="tag-manager-modal__header">
-          <div class="tag-manager-modal__title">
+      <article
+        class="tm-modal"
+        @click.stop="
+          closeTagManagerTagContextMenu();
+          closeTagManagerFolderContextMenu();
+        "
+      >
+        <header class="tm-modal__header">
+          <div class="tm-modal__title-wrap">
             <Tag
-              class="tag-manager-modal__title-icon"
+              class="tm-modal__title-icon"
               theme="outline"
               :size="18"
               :stroke-width="3"
@@ -5752,120 +5907,329 @@ console.info(
               aria-hidden="true"
             />
             <span>标签管理</span>
+            <span class="tm-modal__total-badge">共 {{ tagManagerTotalCount }} 个标签</span>
           </div>
-          <button
-            class="tag-manager-modal__close"
-            type="button"
-            title="关闭弹窗"
-            aria-label="关闭弹窗"
-            @click="
-              closeTagManager();
-              endTagManagerTagDrag();
-              closeTagManagerTagContextMenu();
-            "
-          >
-            <Close theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
-          </button>
-        </header>
-        <div class="tag-manager-modal__content">
-          <aside class="tag-manager-modal__folders">
-            <div class="tag-manager-modal__section-title">标签文件夹</div>
-            <div class="tag-manager-modal__folder-list">
-              <button
-                v-for="folder in tagManagerFolders"
-                :key="folder.id"
-                type="button"
-                class="tag-manager-modal__folder-item"
-                :class="{
-                  'is-active': activeTagManagerFolderId === folder.id,
-                  'is-drop-target': tagManagerDragOverFolderId === folder.id,
-                }"
-                @click="activeTagManagerFolderId = folder.id"
-                @dragover="onTagManagerFolderDragOver(folder.id, $event)"
-                @dragleave="onTagManagerFolderDragLeave(folder.id)"
-                @drop="onTagManagerFolderDrop(folder.id, $event)"
-              >
-                <span>{{ folder.name }}</span>
-                <small>{{ folder.tags.length }}</small>
-              </button>
-            </div>
-            <div class="tag-manager-modal__create-row">
-              <input
-                v-model.trim="newTagManagerFolderName"
-                class="tag-manager-modal__create-input"
-                type="text"
-                placeholder="新建标签文件夹"
-                @keydown.enter.prevent="createTagManagerFolder()"
+          <div class="tm-modal__header-actions">
+            <div class="tm-search-box">
+              <Search
+                class="tm-search-box__icon"
+                theme="outline"
+                :size="14"
+                :stroke-width="3"
+                :fill="['currentColor']"
+                aria-hidden="true"
               />
-              <button type="button" class="secondary-button tag-manager-modal__action" @click="createTagManagerFolder()">
-                新建
+              <input
+                v-model="tagManagerSearchQuery"
+                class="tm-search-box__input"
+                type="text"
+                placeholder="搜索标签..."
+              />
+              <button
+                v-if="tagManagerSearchQuery"
+                type="button"
+                class="tm-search-box__clear"
+                aria-label="清空搜索"
+                @click="tagManagerSearchQuery = ''"
+              >
+                <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               </button>
             </div>
             <button
+              class="tm-modal__close"
               type="button"
-              class="danger-button tag-manager-modal__action"
-              :disabled="activeTagManagerFolderId === null"
-              @click="activeTagManagerFolderId !== null ? deleteTagManagerFolder(activeTagManagerFolderId) : null"
+              title="关闭弹窗"
+              aria-label="关闭弹窗"
+              @click="handleTagManagerClose()"
             >
-              删除当前文件夹
+              <Close theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             </button>
-          </aside>
-          <section class="tag-manager-modal__tags">
-            <div class="tag-manager-modal__section-title">
-              未分类标签
-              <span v-if="activeTagManagerFolderNameForHint">（拖拽到左侧「{{ activeTagManagerFolderNameForHint }}」）</span>
-            </div>
-            <div class="tag-manager-modal__tag-list">
-              <span
-                v-for="tag in tagManagerUnclassifiedTags"
-                :key="`unclassified:${tag}`"
-                class="gallery-search__chip tag-manager-modal__tag-chip"
-                draggable="true"
-                @dragstart="startTagManagerTagDrag(tag, $event)"
-                @dragend="endTagManagerTagDrag()"
-                @contextmenu.prevent="openTagManagerTagContextMenu(tag, $event)"
-              >
-                <span class="gallery-search__chip-text">{{ tag }}</span>
+          </div>
+        </header>
+
+        <div class="tm-modal__body">
+          <aside class="tm-sidebar">
+            <button
+              type="button"
+              class="tm-nav-item"
+              :class="{
+                'is-active': activeTagManagerFolderId === null,
+                'is-drop-target': tagManagerDragOverUnclassified,
+              }"
+              @click="activeTagManagerFolderId = null"
+              @dragover="onTagManagerUnclassifiedDragOver($event)"
+              @dragleave="onTagManagerUnclassifiedDragLeave()"
+              @drop="onTagManagerUnclassifiedDrop($event)"
+            >
+              <span class="tm-nav-item__main">
+                <Inbox
+                  class="tm-nav-item__icon"
+                  theme="outline"
+                  :size="15"
+                  :stroke-width="3"
+                  :fill="['currentColor']"
+                  aria-hidden="true"
+                />
+                <span class="tm-nav-item__label">未分类标签</span>
               </span>
+              <span class="tm-nav-item__count">{{ tagManagerUnclassifiedTags.length }}</span>
+            </button>
+
+            <div class="tm-sidebar__divider"></div>
+
+            <div class="tm-sidebar__section-head">
+              <span class="tm-sidebar__section-title">标签文件夹</span>
+              <span class="tm-sidebar__section-hint">右键重命名 / 删除</span>
             </div>
-            <div class="tag-manager-modal__create-row">
+
+            <div class="tm-inline-create">
               <input
-                v-model.trim="newTagManagerTagText"
-                class="tag-manager-modal__create-input"
+                v-model.trim="newTagManagerFolderName"
+                class="tm-inline-create__input"
                 type="text"
-                placeholder="新建标签"
-                @keydown.enter.prevent="createTagManagerTag()"
+                placeholder="文件夹名称..."
+                @keydown.enter.prevent="createTagManagerFolder()"
               />
-              <button type="button" class="secondary-button tag-manager-modal__action" @click="createTagManagerTag()">
-                新建标签
+              <button
+                type="button"
+                class="tm-inline-create__btn"
+                :disabled="isTagManagerLoading || !newTagManagerFolderName.trim()"
+                @click="createTagManagerFolder()"
+              >
+                创建
               </button>
             </div>
-            <div class="tag-manager-modal__section-title">当前文件夹标签</div>
-            <div class="tag-manager-modal__tag-list">
-              <span
-                v-for="tag in activeTagManagerFolderTags"
-                :key="`folder-tag:${tag}`"
-                class="gallery-search__chip tag-manager-modal__tag-chip"
-                draggable="true"
-                @dragstart="startTagManagerTagDrag(tag, $event)"
-                @dragend="endTagManagerTagDrag()"
-                @contextmenu.prevent="openTagManagerTagContextMenu(tag, $event)"
-              >
-                <span class="gallery-search__chip-text">{{ tag }}</span>
+
+            <div class="tm-sidebar__folder-list">
+              <template v-for="folder in tagManagerFolders" :key="folder.id">
+                <div v-if="tagManagerRenamingFolderId === folder.id" class="tm-folder-rename" @click.stop>
+                  <FolderClose
+                    class="tm-nav-item__icon"
+                    theme="outline"
+                    :size="15"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                  <input
+                    :ref="setTagManagerRenameInputRef"
+                    v-model="tagManagerRenameDraft"
+                    class="tm-folder-rename__input"
+                    type="text"
+                    @keydown.enter.prevent="commitTagManagerFolderRename(folder.id)"
+                    @keydown.esc.prevent.stop="cancelTagManagerFolderRename()"
+                    @blur="commitTagManagerFolderRename(folder.id)"
+                  />
+                </div>
                 <button
+                  v-else
                   type="button"
-                  class="gallery-search__chip-remove"
-                  aria-label="移出文件夹"
-                  @click.stop="unassignTag(tag)"
+                  class="tm-nav-item"
+                  :class="{
+                    'is-active': activeTagManagerFolderId === folder.id,
+                    'is-drop-target': tagManagerDragOverFolderId === folder.id,
+                  }"
+                  @click="activeTagManagerFolderId = folder.id"
+                  @contextmenu.prevent.stop="openTagManagerFolderContextMenu(folder.id, $event)"
+                  @dragover="onTagManagerFolderDragOver(folder.id, $event)"
+                  @dragleave="onTagManagerFolderDragLeave(folder.id)"
+                  @drop="onTagManagerFolderDrop(folder.id, $event)"
                 >
-                  <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span class="tm-nav-item__main">
+                    <FolderClose
+                      class="tm-nav-item__icon"
+                      theme="outline"
+                      :size="15"
+                      :stroke-width="3"
+                      :fill="['currentColor']"
+                      aria-hidden="true"
+                    />
+                    <span class="tm-nav-item__label">{{ folder.name }}</span>
+                  </span>
+                  <span class="tm-nav-item__count">{{ folder.tags.length }}</span>
                 </button>
-              </span>
-              <p v-if="activeTagManagerFolderTags.length === 0" class="tag-manager-modal__placeholder">当前文件夹还没有标签</p>
+              </template>
+              <p v-if="tagManagerFolders.length === 0" class="tm-sidebar__empty">暂无文件夹，可在上方新建</p>
             </div>
-            <div v-if="isTagManagerLoading" class="tag-manager-modal__placeholder">处理中...</div>
+          </aside>
+
+          <section class="tm-main">
+            <div class="tm-main__head">
+              <div class="tm-main__title-group">
+                <h3 class="tm-main__title">{{ activeTagManagerFolder ? activeTagManagerFolder.name : '未分类标签' }}</h3>
+                <span class="tm-main__count">{{ tagManagerMainBaseTags.length }} 个标签</span>
+              </div>
+              <p class="tm-main__tip">
+                {{
+                  activeTagManagerFolder
+                    ? '支持拖拽到左侧其他文件夹或「未分类标签」，右键标签可永久删除'
+                    : '拖拽到左侧文件夹即可归类，右键标签可永久删除'
+                }}
+              </p>
+            </div>
+
+            <div class="tm-add-bar">
+              <input
+                v-model.trim="newTagManagerTagText"
+                class="tm-add-bar__input"
+                type="text"
+                :placeholder="
+                  activeTagManagerFolder
+                    ? `新建标签并加入「${activeTagManagerFolder.name}」...`
+                    : '新建未分类标签...'
+                "
+                @keydown.enter.prevent="handleTagManagerAddTag()"
+              />
+              <button
+                type="button"
+                class="tm-add-bar__btn"
+                :disabled="isTagManagerLoading || !newTagManagerTagText.trim()"
+                @click="handleTagManagerAddTag()"
+              >
+                <Plus theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <span>{{ activeTagManagerFolder ? '新建并加入' : '新建标签' }}</span>
+              </button>
+            </div>
+
+            <div class="tm-grid-wrap">
+              <div v-if="filteredTagManagerMainTags.length > 0" class="tm-tag-grid">
+                <span
+                  v-for="tag in filteredTagManagerMainTags"
+                  :key="`main-tag:${tag}`"
+                  class="tm-tag-chip"
+                  draggable="true"
+                  @dragstart="startTagManagerTagDrag(tag, $event)"
+                  @dragend="endTagManagerTagDrag()"
+                  @contextmenu.prevent="openTagManagerTagContextMenu(tag, $event)"
+                >
+                  <span class="tm-tag-chip__text">{{ tag }}</span>
+                  <button
+                    v-if="activeTagManagerFolder"
+                    type="button"
+                    class="tm-tag-chip__remove"
+                    title="移出文件夹"
+                    aria-label="移出文件夹"
+                    @click.stop="unassignTag(tag)"
+                  >
+                    <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+              <div v-else class="tm-empty-state">
+                <Tag
+                  class="tm-empty-state__icon"
+                  theme="outline"
+                  :size="28"
+                  :stroke-width="2"
+                  :fill="['currentColor']"
+                  aria-hidden="true"
+                />
+                <p class="tm-empty-state__title">
+                  {{
+                    tagManagerNormalizedQuery
+                      ? '没有匹配的标签'
+                      : activeTagManagerFolder
+                        ? '当前文件夹还没有标签'
+                        : '所有标签都已整理完毕'
+                  }}
+                </p>
+                <p class="tm-empty-state__sub">
+                  {{
+                    tagManagerNormalizedQuery
+                      ? '尝试换一个关键词搜索'
+                      : activeTagManagerFolder
+                        ? '可以在上方直接新建，或从下方未分类池点击 + 快速归类'
+                        : '可以在上方创建新的自定义标签'
+                  }}
+                </p>
+              </div>
+            </div>
+
+            <div v-if="activeTagManagerFolder && tagManagerUnclassifiedTags.length > 0" class="tm-pool">
+              <button
+                type="button"
+                class="tm-pool__header"
+                @click="tagManagerPoolExpanded = !tagManagerPoolExpanded"
+              >
+                <span class="tm-pool__title-wrap">
+                  <Inbox
+                    class="tm-pool__icon"
+                    theme="outline"
+                    :size="14"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                  <span>未分类待整理池</span>
+                  <span class="tm-pool__count">{{ filteredTagManagerPoolTags.length }}</span>
+                </span>
+                <span class="tm-pool__toggle">
+                  <span>{{ tagManagerPoolExpanded ? '收起' : '展开快速归类' }}</span>
+                  <Up
+                    v-if="tagManagerPoolExpanded"
+                    theme="outline"
+                    :size="13"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                  <Down
+                    v-else
+                    theme="outline"
+                    :size="13"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+              <div v-if="tagManagerPoolExpanded" class="tm-pool__body">
+                <div v-if="filteredTagManagerPoolTags.length > 0" class="tm-pool__chips">
+                  <span
+                    v-for="tag in filteredTagManagerPoolTags"
+                    :key="`pool-tag:${tag}`"
+                    class="tm-tag-chip tm-tag-chip--pool"
+                    draggable="true"
+                    @dragstart="startTagManagerTagDrag(tag, $event)"
+                    @dragend="endTagManagerTagDrag()"
+                    @contextmenu.prevent="openTagManagerTagContextMenu(tag, $event)"
+                  >
+                    <span class="tm-tag-chip__text">{{ tag }}</span>
+                    <button
+                      type="button"
+                      class="tm-tag-chip__assign"
+                      :title="`加入「${activeTagManagerFolder.name}」`"
+                      :aria-label="`加入${activeTagManagerFolder.name}`"
+                      @click.stop="assignTagToFolder(tag, activeTagManagerFolder.id)"
+                    >
+                      <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                    </button>
+                  </span>
+                </div>
+                <p v-else class="tm-pool__empty">未分类标签中没有匹配当前搜索的项</p>
+              </div>
+            </div>
           </section>
         </div>
+
+        <div
+          v-if="tagManagerFolderContextMenu"
+          class="context-menu"
+          :style="tagManagerFolderContextMenuStyle"
+          @click.stop
+          @contextmenu.prevent
+        >
+          <button type="button" @click="renameTagManagerFolderFromContextMenu()">
+            <Edit class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>修改名称</span>
+          </button>
+          <div class="context-menu__divider"></div>
+          <button class="is-danger" type="button" @click="deleteTagManagerFolderFromContextMenu()">
+            <Delete class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除文件夹</span>
+          </button>
+        </div>
+
         <div
           v-if="tagManagerTagContextMenu"
           class="context-menu"
@@ -5940,77 +6304,94 @@ console.info(
                       </div>
                     </div>
                   </div>
-                  <section class="image-detail-modal__user-tags-section">
-                    <h4>自定义标签</h4>
-                    <div class="image-detail-modal__user-tags-box">
-                      <div class="image-detail-modal__user-tags-scroll">
+                  <section class="detail-tags-card">
+                    <div class="detail-tags-group">
+                      <div class="detail-tags-group__head">
+                        <h4 class="detail-tags-group__title">自定义标签</h4>
+                        <button
+                          type="button"
+                          class="detail-tags-group__add"
+                          @click="openImageDetailCustomTagEditor()"
+                        >
+                          <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                          <span>添加</span>
+                        </button>
+                      </div>
+                      <div class="detail-tags-group__body">
                         <button
                           v-if="activeImageCustomTags.length === 0"
                           type="button"
-                          class="image-detail-modal__chip-plus"
+                          class="detail-tags-empty-pill"
                           @click="openImageDetailCustomTagEditor()"
                         >
-                          +
+                          <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                          <span>暂无自定义标签，点击添加</span>
                         </button>
-                        <span
-                          v-for="tag in activeImageCustomTags"
-                          :key="`custom:${tag.tagText}`"
-                          class="gallery-search__chip image-detail-modal__user-chip"
-                        >
-                          <span class="gallery-search__chip-text">{{ tag.tagText }}</span>
-                          <button
-                            type="button"
-                            class="gallery-search__chip-remove"
-                            @click.stop="removeImageDetailCustomTag(tag.tagText)"
+                        <template v-else>
+                          <span
+                            v-for="tag in activeImageCustomTags"
+                            :key="`custom:${tag.tagText}`"
+                            class="detail-tag-pill detail-tag-pill--custom"
                           >
-                            ×
-                          </button>
-                        </span>
-                        <button
-                          v-if="activeImageCustomTags.length > 0"
-                          type="button"
-                          class="image-detail-modal__chip-plus"
-                          @click="openImageDetailCustomTagEditor()"
-                        >
-                          +
-                        </button>
+                            <span class="detail-tag-pill__text">{{ tag.tagText }}</span>
+                            <button
+                              type="button"
+                              class="detail-tag-pill__remove"
+                              title="移除自定义标签"
+                              aria-label="移除自定义标签"
+                              @click.stop="removeImageDetailCustomTag(tag.tagText)"
+                            >
+                              <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                            </button>
+                          </span>
+                        </template>
                       </div>
                     </div>
-                  </section>
-                  <section class="image-detail-modal__user-tags-section">
-                    <h4>补充自动标签</h4>
-                    <div class="image-detail-modal__user-tags-box">
-                      <div class="image-detail-modal__user-tags-scroll">
+
+                    <div class="detail-tags-card__divider"></div>
+
+                    <div class="detail-tags-group">
+                      <div class="detail-tags-group__head">
+                        <h4 class="detail-tags-group__title">补充自动标签</h4>
+                        <button
+                          type="button"
+                          class="detail-tags-group__add"
+                          @click="openImageDetailSupplementPicker()"
+                        >
+                          <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                          <span>补充</span>
+                        </button>
+                      </div>
+                      <div class="detail-tags-group__body">
                         <button
                           v-if="activeImageSupplementTags.length === 0"
                           type="button"
-                          class="image-detail-modal__chip-plus"
+                          class="detail-tags-empty-pill"
                           @click="openImageDetailSupplementPicker()"
                         >
-                          +
+                          <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                          <span>暂无补充标签，点击搜索补充</span>
                         </button>
-                        <span
-                          v-for="tag in activeImageSupplementTags"
-                          :key="`supplement:${tag.tagEn}`"
-                          class="gallery-search__chip image-detail-modal__user-chip"
-                        >
-                          <span class="gallery-search__chip-text">{{ tag.tagZh || tag.tagEn }}</span>
-                          <button
-                            type="button"
-                            class="gallery-search__chip-remove"
-                            @click.stop="removeImageDetailSupplementTag(tag.tagEn)"
+                        <template v-else>
+                          <span
+                            v-for="tag in activeImageSupplementTags"
+                            :key="`supplement:${tag.tagEn}`"
+                            class="detail-tag-pill detail-tag-pill--supplement"
+                            :title="tag.tagZh && tag.tagZh !== tag.tagEn ? `${tag.tagZh} (${tag.tagEn})` : tag.tagEn"
                           >
-                            ×
-                          </button>
-                        </span>
-                        <button
-                          v-if="activeImageSupplementTags.length > 0"
-                          type="button"
-                          class="image-detail-modal__chip-plus"
-                          @click="openImageDetailSupplementPicker()"
-                        >
-                          +
-                        </button>
+                            <span class="detail-tag-pill__text">{{ tag.tagZh || tag.tagEn }}</span>
+                            <span v-if="tag.tagZh && tag.tagZh !== tag.tagEn" class="detail-tag-pill__sub">{{ tag.tagEn }}</span>
+                            <button
+                              type="button"
+                              class="detail-tag-pill__remove"
+                              title="移除补充标签"
+                              aria-label="移除补充标签"
+                              @click.stop="removeImageDetailSupplementTag(tag.tagEn)"
+                            >
+                              <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                            </button>
+                          </span>
+                        </template>
                       </div>
                     </div>
                   </section>

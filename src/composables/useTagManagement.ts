@@ -57,9 +57,6 @@ export function useTagManagement(options: UseTagManagementOptions) {
     ) {
       activeTagManagerFolderId.value = null
     }
-    if (activeTagManagerFolderId.value === null && next.folders.length > 0) {
-      activeTagManagerFolderId.value = next.folders[0].id
-    }
   }
 
   async function reloadTagManagementState() {
@@ -78,6 +75,9 @@ export function useTagManagement(options: UseTagManagementOptions) {
   async function openTagManager() {
     tagManagerOpen.value = true
     await reloadTagManagementState()
+    if (activeTagManagerFolderId.value === null && tagManagerFolders.value.length > 0) {
+      activeTagManagerFolderId.value = tagManagerFolders.value[0].id
+    }
   }
 
   function closeTagManager() {
@@ -92,6 +92,29 @@ export function useTagManagement(options: UseTagManagementOptions) {
       const { invoke } = await import('@tauri-apps/api/core')
       const raw = await invoke<Record<string, unknown>>('create_user_tag_folder_command', { name })
       newTagManagerFolderName.value = ''
+      const next = normalizeState(raw)
+      applyState(next)
+      const created = next.folders.find((folder) => folder.name === name)
+      if (created) {
+        activeTagManagerFolderId.value = created.id
+      }
+    } catch (error) {
+      options.setErrorText(options.formatError(error))
+    } finally {
+      isTagManagerLoading.value = false
+    }
+  }
+
+  async function renameTagManagerFolder(folderId: number, name: string) {
+    const normalized = name.trim()
+    if (!normalized) return
+    try {
+      isTagManagerLoading.value = true
+      const { invoke } = await import('@tauri-apps/api/core')
+      const raw = await invoke<Record<string, unknown>>('rename_user_tag_folder_command', {
+        folderId,
+        name: normalized,
+      })
       applyState(normalizeState(raw))
     } catch (error) {
       options.setErrorText(options.formatError(error))
@@ -100,13 +123,19 @@ export function useTagManagement(options: UseTagManagementOptions) {
     }
   }
 
-  async function createTagManagerTag() {
+  async function createTagManagerTag(targetFolderId: number | null = null) {
     const tagText = newTagManagerTagText.value.trim()
     if (!tagText) return
     try {
       isTagManagerLoading.value = true
       const { invoke } = await import('@tauri-apps/api/core')
-      const raw = await invoke<Record<string, unknown>>('create_user_custom_tag_command', { tagText })
+      let raw = await invoke<Record<string, unknown>>('create_user_custom_tag_command', { tagText })
+      if (targetFolderId !== null) {
+        raw = await invoke<Record<string, unknown>>('assign_user_tag_to_folder_command', {
+          tagText,
+          folderId: targetFolderId,
+        })
+      }
       newTagManagerTagText.value = ''
       applyState(normalizeState(raw))
     } catch (error) {
@@ -194,6 +223,7 @@ export function useTagManagement(options: UseTagManagementOptions) {
     closeTagManager,
     reloadTagManagementState,
     createTagManagerFolder,
+    renameTagManagerFolder,
     createTagManagerTag,
     deleteTagManagerTag,
     assignTagToFolder,
