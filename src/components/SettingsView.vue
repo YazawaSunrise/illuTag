@@ -369,7 +369,7 @@ function organizedExportSelection() {
           <SettingTwo
             class="settings-modal__header-icon"
             theme="outline"
-            :size="16"
+            :size="20"
             :stroke-width="3"
             :fill="['currentColor']"
             aria-hidden="true"
@@ -384,7 +384,7 @@ function organizedExportSelection() {
           aria-label="关闭设置"
           @click="handlers.closeSettings?.()"
         >
-          <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Close theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         </button>
       </header>
 
@@ -403,7 +403,7 @@ function organizedExportSelection() {
                 <component
                   :is="item.icon"
                   theme="outline"
-                  :size="15"
+                  :size="18"
                   :stroke-width="3"
                   :fill="['currentColor']"
                   aria-hidden="true"
@@ -555,7 +555,7 @@ function organizedExportSelection() {
                   :disabled="isPickingFolder || isAddingFolder"
                   @click="handlers.pickFolder()"
                 >
-                  <Plus theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <Plus theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>选择并添加图库文件夹</span>
                 </button>
               </form>
@@ -586,7 +586,7 @@ function organizedExportSelection() {
                   :disabled="!dataDirectoryPath"
                   @click="handlers.openDataDirectory()"
                 >
-                  <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <FolderOpen theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>打开数据目录</span>
                 </button>
                 <button
@@ -595,7 +595,7 @@ function organizedExportSelection() {
                   :disabled="!dataDirectoryPath || isSelectingDataDirectory"
                   @click="handlers.selectDataDirectory()"
                 >
-                  <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <FolderOpen theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>{{ isSelectingDataDirectory ? '正在选择…' : '选择数据目录' }}</span>
                 </button>
               </div>
@@ -620,11 +620,11 @@ function organizedExportSelection() {
               </div>
               <div class="settings__export-actions">
                 <button class="secondary-button" type="button" @click="openExportDialog('migration')">
-                  <Download theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <Download theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>数据迁移备份</span>
                 </button>
                 <button class="secondary-button" type="button" @click="openExportDialog('organized')">
-                  <Upload theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <Upload theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>整理结果导出</span>
                 </button>
               </div>
@@ -760,7 +760,7 @@ function organizedExportSelection() {
                 :disabled="isOneClickScanRunning"
                 @click="handlers.runOneClickScan()"
               >
-                <Lightning theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <Lightning theme="outline" :size="17" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                 <span>{{ isOneClickScanRunning ? '一键标注中…' : '一键标注' }}</span>
               </button>
             </div>
@@ -1092,7 +1092,7 @@ function organizedExportSelection() {
                 @click="toggleProcessingFailures()"
               >
                 <span class="settings__processing-failures-title">
-                  <Caution theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <Caution theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>处理失败的图片（{{ groupedProcessingFailures.length }}）</span>
                 </span>
                 <span class="settings__processing-failures-chevron">
@@ -1100,7 +1100,7 @@ function organizedExportSelection() {
                   <Up
                     v-if="processingFailuresExpanded"
                     theme="outline"
-                    :size="13"
+                    :size="15"
                     :stroke-width="3"
                     :fill="['currentColor']"
                     aria-hidden="true"
@@ -1108,7 +1108,7 @@ function organizedExportSelection() {
                   <Down
                     v-else
                     theme="outline"
-                    :size="13"
+                    :size="15"
                     :stroke-width="3"
                     :fill="['currentColor']"
                     aria-hidden="true"
@@ -1149,7 +1149,7 @@ function organizedExportSelection() {
                       class="secondary-button"
                       @click="handlers.copyProcessingFailurePath(group.sourcePath)"
                     >
-                      <Copy theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                      <Copy theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                       <span>复制路径</span>
                     </button>
                     <button
@@ -1157,7 +1157,7 @@ function organizedExportSelection() {
                       class="secondary-button"
                       @click="handlers.revealProcessingFailurePath(group.sourcePath)"
                     >
-                      <FolderOpen theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                      <FolderOpen theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                       <span>定位</span>
                     </button>
                   </div>
@@ -1206,7 +1206,7 @@ function organizedExportSelection() {
                   :disabled="updateChecking"
                   @click="handlers.checkForUpdates()"
                 >
-                  <Refresh theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <Refresh theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>{{ updateChecking ? '检查中…' : '检查更新' }}</span>
                 </button>
                 <button
@@ -1215,7 +1215,7 @@ function organizedExportSelection() {
                   type="button"
                   @click="handlers.openLatestRelease()"
                 >
-                  <LinkOut theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <LinkOut theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                   <span>打开 GitHub</span>
                 </button>
               </div>
@@ -1238,7 +1238,7 @@ function organizedExportSelection() {
             aria-label="关闭弹窗"
             @click="closeExportDialog()"
           >
-            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Close theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           </button>
         </header>
 
@@ -1260,11 +1260,11 @@ function organizedExportSelection() {
           </section>
           <div class="settings-export-dialog__actions">
             <button class="secondary-button" type="button" @click="handlers.importMigrationBackup()">
-              <Upload theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <Upload theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               <span>导入备份</span>
             </button>
             <button class="primary-button" type="button" @click="handlers.exportMigrationBackup()">
-              <Download theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <Download theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               <span>导出备份</span>
             </button>
           </div>
@@ -1333,7 +1333,7 @@ function organizedExportSelection() {
               :disabled="organizedExportScope === 'selected' && selectedOrganizedFolderIds.size === 0"
               @click="handlers.exportOrganizedFolderResult(organizedExportSelection())"
             >
-              <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <FolderOpen theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               <span>选择导出目录</span>
             </button>
           </div>

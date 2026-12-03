@@ -1437,12 +1437,12 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--illu-accent-border);
   border-radius: 999px;
   color: var(--illu-accent-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   background: var(--illu-accent-soft);
   cursor: pointer;
@@ -1489,11 +1489,11 @@ button {
   position: relative;
   display: grid;
   align-content: start;
-  grid-template-rows: 14px 32px;
+  grid-template-rows: 16px 38px;
   gap: 8px;
   min-height: 0;
   height: 100%;
-  padding: 9px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 10px;
   background: var(--illu-surface-2);
@@ -1531,17 +1531,17 @@ button {
 .gallery-search__label-row {
   --gallery-search-chips-width: min(clamp(160px, 62%, 500px), calc(100% - 96px));
   position: relative;
-  min-height: 14px;
-  height: 14px;
+  min-height: 16px;
+  height: 16px;
   padding-right: calc(var(--gallery-search-chips-width) + 8px);
 }
 
 .gallery-search__label {
   display: block;
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 14px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -1549,13 +1549,13 @@ button {
   position: absolute;
   right: 0;
   top: 0;
-  transform: translateY(-3px);
+  transform: translateY(-4px);
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  min-height: 20px;
-  height: 20px;
+  min-height: 24px;
+  height: 24px;
   width: var(--gallery-search-chips-width);
   overflow-x: auto;
   overflow-y: hidden;
@@ -1590,11 +1590,11 @@ button {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 2px 20px 2px 9px;
+  padding: 3px 24px 3px 10px;
   border: 1px solid var(--illu-border);
   border-radius: 999px;
   color: var(--illu-text);
-  font-size: 11px;
+  font-size: 12px;
   background: var(--illu-surface-3);
   transition: border-color 140ms ease, background-color 140ms ease;
 }
@@ -1623,12 +1623,12 @@ button {
 
 .gallery-search__chip-remove {
   position: absolute;
-  right: 3px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
   display: grid;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   place-items: center;
   padding: 0;
   border: 0;
@@ -1649,13 +1649,13 @@ button {
 .gallery-search__input {
   width: 100%;
   min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   background: var(--illu-input-bg);
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -1677,12 +1677,12 @@ button {
 }
 
 .gallery-search__mode-tab {
-  height: 20px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   background: transparent;
   cursor: pointer;
@@ -1825,11 +1825,11 @@ button {
 
 .gallery-search__lens-drop {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  column-gap: 10px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  column-gap: 12px;
   align-items: center;
-  min-height: 82px;
-  padding: 10px 12px;
+  min-height: 88px;
+  padding: 12px 14px;
   border: 1px dashed var(--illu-border);
   border-radius: 10px;
   background: var(--illu-surface);
@@ -1849,11 +1849,11 @@ button {
 }
 
 .gallery-search__lens-icon {
-  width: 36px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--illu-surface-2);
   color: var(--illu-text-2);
 }
@@ -1861,20 +1861,20 @@ button {
 .gallery-search__lens-main {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .gallery-search__lens-mode-hint {
   color: var(--illu-text-muted);
-  font-size: 10px;
-  line-height: 1.2;
+  font-size: 11.5px;
+  line-height: 1.25;
 }
 
 .gallery-search__lens-title {
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .gallery-search__lens-actions {
@@ -1887,7 +1887,7 @@ button {
   padding: 0;
   border: none;
   color: var(--illu-accent-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   background: transparent;
   cursor: pointer;
@@ -1899,20 +1899,20 @@ button {
 
 .gallery-search__lens-sep {
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .gallery-search__lens-label {
   color: var(--illu-text-muted);
-  font-size: 10px;
+  font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .gallery-search__lens-preview {
-  width: 36px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
   border-radius: 8px;
   border: 1px solid var(--illu-border);
   overflow: hidden;
@@ -1949,12 +1949,12 @@ button {
 }
 
 .gallery-search__lens-url {
-  height: 30px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13px;
   background: var(--illu-input-bg);
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -1967,10 +1967,10 @@ button {
 
 .gallery-search__lens-search,
 .gallery-search__lens-clear {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 12px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -2026,11 +2026,11 @@ button {
   justify-content: space-between;
   align-items: center;
   width: 100%;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   background: transparent;
   cursor: pointer;
@@ -2052,7 +2052,7 @@ button {
 
 .gallery-search__suggestion small {
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .gallery-search__range-row {
@@ -2089,16 +2089,16 @@ button {
 
 .gallery-search__submit {
   position: absolute;
-  right: 14px;
-  top: 35px;
+  right: 16px;
+  top: 39px;
   z-index: 2;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   color: var(--illu-text-2);
   background: transparent;
   cursor: pointer;
@@ -2116,7 +2116,7 @@ button {
 }
 
 .gallery-search__grid > .gallery-search__cell:last-child .gallery-search__input {
-  padding-right: 34px;
+  padding-right: 40px;
 }
 
 .gallery-search__back-top-row {
@@ -2125,13 +2125,13 @@ button {
   justify-content: center;
   align-items: center;
   padding-top: 2px;
-  min-height: 28px;
+  min-height: 34px;
 }
 
 .gallery-search__back-top,
 .gallery-search__browse-mode {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -2172,8 +2172,8 @@ button {
 .gallery-search__back-top-icon,
 .gallery-search__browse-mode-icon {
   display: inline-grid;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   place-items: center;
 }
 
@@ -2188,27 +2188,27 @@ button {
 .gallery-search__browse-menu {
   position: absolute;
   right: 0;
-  top: 34px;
+  top: 40px;
   z-index: 12;
   display: grid;
-  min-width: 118px;
-  gap: 2px;
-  padding: 5px;
+  min-width: 136px;
+  gap: 3px;
+  padding: 6px;
   border: 1px solid var(--illu-border);
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--illu-surface);
   box-shadow: var(--illu-menu-shadow);
 }
 
 .gallery-search__browse-menu-item {
   width: 100%;
-  height: 28px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   color: var(--illu-text);
   background: transparent;
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -2272,16 +2272,16 @@ button {
   position: sticky;
   z-index: 8;
   width: max-content;
-  max-width: min(960px, calc(100% - 40px));
+  max-width: min(980px, calc(100% - 40px));
   margin: 14px auto 10px;
   inset-inline: 0;
   bottom: 14px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 8px 12px;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 14px;
   border: 1px solid var(--illu-border);
   border-radius: 14px;
   background: rgb(20 26 33 / 0.88);
@@ -2290,23 +2290,23 @@ button {
 }
 
 .gallery-batch-actions__count {
-  padding: 3px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
   background: var(--illu-accent-soft);
   color: var(--illu-accent-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .gallery-batch-actions__item {
-  height: 30px;
-  min-height: 30px;
-  padding: 0 12px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 500;
   background: var(--illu-surface-2);
   cursor: pointer;
@@ -2320,12 +2320,12 @@ button {
 
 .gallery-batch-actions__cancel {
   display: inline-grid;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   place-items: center;
   margin-left: 2px;
   border: 1px solid var(--illu-danger-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-danger);
   background: var(--illu-danger-soft);
   cursor: pointer;
@@ -2546,7 +2546,7 @@ button {
 .settings__progress {
   margin: -2px 0 2px;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .settings__progress-group {
@@ -2568,15 +2568,15 @@ button {
 .settings__processing-failure-actions .primary-button,
 .settings__processing-failure-actions .secondary-button,
 .settings__processing-failure-actions .danger-button {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 
 .settings__progressbar {
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
   overflow: hidden;
   background: var(--illu-progress-track);
@@ -2595,12 +2595,12 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 12px;
+  gap: 7px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -2699,13 +2699,13 @@ button {
 
 .settings__data-directory-label {
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .settings__data-directory-path {
   color: var(--illu-text-2);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
@@ -2713,17 +2713,17 @@ button {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--illu-warn);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .settings__data-directory-restart {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--illu-accent-text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .settings-export-dialog-layer {
@@ -2738,7 +2738,7 @@ button {
 }
 
 .settings-export-dialog {
-  width: min(600px, calc(100vw - 48px));
+  width: min(680px, calc(100vw - 48px));
   max-height: calc(100vh - 72px);
   display: flex;
   flex-direction: column;
@@ -2752,12 +2752,12 @@ button {
 }
 
 .settings-export-dialog__header {
-  height: 48px;
+  height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 18px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--illu-border-soft);
   flex-shrink: 0;
 }
@@ -2765,18 +2765,18 @@ button {
 .settings-export-dialog__header h3 {
   margin: 0;
   color: var(--illu-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .settings-export-dialog__close {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text-2);
   background: transparent;
   cursor: pointer;
@@ -2790,8 +2790,8 @@ button {
 
 .settings-export-dialog__body {
   display: grid;
-  gap: 12px;
-  padding: 16px 18px 18px;
+  gap: 14px;
+  padding: 18px 20px 20px;
   overflow: auto;
 }
 
@@ -2806,9 +2806,9 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
+  min-height: 34px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   border-radius: 6px;
   padding-top: 2px;
   padding-right: 10px;
@@ -2860,13 +2860,13 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 38px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 10px 14px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 10px;
   color: var(--illu-text);
   background: var(--illu-surface-2);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
@@ -2904,7 +2904,7 @@ button {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 10px;
   background: var(--illu-surface-2);
@@ -2912,20 +2912,20 @@ button {
 
 .settings__processing-failure-main {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
 .settings__processing-failure-main strong {
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
 .settings__processing-failure-path {
   overflow: hidden;
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2940,11 +2940,11 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-radius: 999px;
   color: var(--illu-warn);
   background: var(--illu-warn-soft);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .settings__processing-failure-retry {
@@ -2980,24 +2980,24 @@ button {
 
 .settings__segmented-control {
   display: inline-flex;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   border: 1px solid var(--illu-border-soft);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--illu-seg-track);
   flex-shrink: 0;
 }
 
 .settings__segmented-control button {
-  min-width: 52px;
-  height: 26px;
-  padding: 0 12px;
+  min-width: 64px;
+  height: 32px;
+  padding: 0 15px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   color: var(--illu-text-muted);
   background: transparent;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
@@ -3017,14 +3017,14 @@ button {
 .settings-export-dialog__section p {
   margin: 0;
   color: var(--illu-text-2);
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.65;
 }
 
 .settings-export-dialog__section {
   display: grid;
   gap: 6px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 10px;
   background: var(--illu-surface-2);
@@ -3033,7 +3033,7 @@ button {
 .settings-export-dialog__section h4 {
   margin: 0;
   color: var(--illu-text);
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -3053,16 +3053,21 @@ button {
 .folder-input {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
   background: var(--illu-input-bg);
-  font-size: 12px;
+  font-size: 13.5px;
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+textarea.folder-input {
+  height: auto;
+  padding: 10px 12px;
 }
 
 .folder-input:focus {
@@ -3075,11 +3080,11 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 10px 8px 12px;
+  padding: 11px 14px 11px 16px;
   color: var(--illu-text);
   background: var(--illu-surface);
   border-bottom: 1px solid var(--illu-border-soft);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .folder-row span {
@@ -3088,11 +3093,11 @@ button {
 }
 
 .folder-row .danger-button {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 
 .folder-row:last-child {
@@ -3254,12 +3259,12 @@ button {
   position: fixed;
   z-index: 12;
   display: flex;
-  min-width: 158px;
+  min-width: 184px;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px;
+  gap: 3px;
+  padding: 6px;
   border: 1px solid var(--illu-border);
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--illu-surface);
   box-shadow: var(--illu-menu-shadow);
 }
@@ -3267,15 +3272,15 @@ button {
 .context-menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 10px;
+  gap: 10px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   color: var(--illu-text);
   background: transparent;
-  font-size: 12px;
+  font-size: 13.5px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -3323,9 +3328,9 @@ button {
 
 .import-library-picker {
   display: grid;
-  width: min(620px, calc(100vw - 48px));
-  gap: 12px;
-  padding: 16px 18px;
+  width: min(680px, calc(100vw - 48px));
+  gap: 14px;
+  padding: 20px 22px;
   border: 1px solid var(--illu-border);
   border-radius: 14px;
   background: var(--illu-surface);
@@ -3347,8 +3352,8 @@ button {
 
 .batch-action-modal {
   display: grid;
-  width: min(620px, calc(100vw - 48px));
-  max-height: min(74vh, 760px);
+  width: min(720px, calc(100vw - 48px));
+  max-height: min(78vh, 800px);
   grid-template-rows: auto minmax(0, 1fr) auto;
   border: 1px solid var(--illu-border);
   border-radius: 14px;
@@ -3372,8 +3377,9 @@ button {
 
 .folder-rule-editor {
   display: grid;
-  width: min(760px, calc(100vw - 48px));
-  max-height: min(78vh, 780px);
+  width: min(880px, 76vw);
+  max-width: calc(100vw - 48px);
+  max-height: min(80vh, 800px);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   border: 1px solid var(--illu-border);
   border-radius: 14px;
@@ -3385,19 +3391,19 @@ button {
 }
 
 .folder-rule-editor__header {
-  height: 48px;
+  height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 18px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--illu-border-soft);
 }
 
 .folder-rule-editor__title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -3408,19 +3414,19 @@ button {
 
 .folder-rule-editor__header h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--illu-text);
 }
 
 .folder-rule-editor__close {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--illu-text-2);
   cursor: pointer;
@@ -3433,32 +3439,32 @@ button {
 }
 
 .folder-rule-editor__hint {
-  padding: 12px 18px 0;
+  padding: 14px 20px 0;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .folder-rule-editor__body {
   min-height: 0;
-  padding: 12px 18px 14px;
+  padding: 14px 20px 16px;
   overflow: auto;
 }
 
 .folder-rule-editor__section {
   display: grid;
   align-content: start;
-  gap: 10px;
+  gap: 12px;
 }
 
 .folder-rule-editor__section-title {
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .folder-rule-editor__conditions {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .folder-rule-editor__condition-item {
@@ -3468,22 +3474,22 @@ button {
 
 .folder-rule-editor__condition-row {
   display: grid;
-  grid-template-columns: 84px 128px minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: 96px 144px minmax(0, 1fr) auto;
+  gap: 10px;
   align-items: center;
 }
 
 .folder-rule-editor__select,
 .folder-rule-editor__input {
-  height: 32px;
-  min-height: 32px;
+  height: 38px;
+  min-height: 38px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 9px;
+  padding: 0 12px;
   background: var(--illu-input-bg);
   color: var(--illu-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -3511,17 +3517,17 @@ button {
 }
 
 .folder-rule-editor__suggestion {
-  min-height: 30px;
+  min-height: 36px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
+  padding: 6px 12px;
   cursor: pointer;
   text-align: left;
   transition: background-color 120ms ease;
@@ -3533,28 +3539,28 @@ button {
 
 .folder-rule-editor__suggestion small {
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .folder-rule-editor__placeholder {
   margin: 4px 0;
   padding: 2px 6px;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .folder-rule-editor__remove {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  min-height: 32px;
+  gap: 6px;
+  height: 38px;
+  min-height: 38px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 9px;
+  padding: 0 13px;
   background: var(--illu-surface-2);
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
@@ -3578,8 +3584,8 @@ button {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
+  gap: 10px;
+  padding: 14px 20px;
   border-top: 1px solid var(--illu-border-soft);
   background: var(--illu-surface-2);
 }
@@ -3587,11 +3593,11 @@ button {
 .folder-rule-editor__footer-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
 }
 
 .batch-action-modal--tags {
-  width: min(680px, calc(100vw - 48px));
+  width: min(780px, calc(100vw - 48px));
 }
 
 .batch-action-modal--tags .batch-action-modal__body {
@@ -3599,30 +3605,30 @@ button {
 }
 
 .batch-action-modal__header {
-  height: 48px;
+  height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 18px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--illu-border-soft);
 }
 
 .batch-action-modal__header h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--illu-text);
 }
 
 .batch-action-modal__close {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--illu-text-2);
   cursor: pointer;
@@ -3638,20 +3644,20 @@ button {
   min-height: 0;
   display: grid;
   align-content: start;
-  gap: 12px;
-  padding: 14px 18px;
+  gap: 14px;
+  padding: 16px 20px;
 }
 
 .batch-action-modal__hint {
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .batch-action-modal__folder-list {
   min-height: 240px;
   max-height: 48vh;
   overflow: auto;
-  padding: 6px;
+  padding: 8px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 10px;
   background: var(--illu-surface-2);
@@ -3660,22 +3666,22 @@ button {
 .batch-action-modal__footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px;
+  gap: 10px;
+  padding: 14px 20px;
   border-top: 1px solid var(--illu-border-soft);
   background: var(--illu-surface-2);
 }
 
 .batch-action-modal__input {
   width: 100%;
-  height: 32px;
-  min-height: 32px;
+  height: 38px;
+  min-height: 38px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 9px;
+  padding: 0 12px;
   background: var(--illu-input-bg);
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -3698,7 +3704,7 @@ button {
 
 .batch-action-modal__pending-title {
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -3766,8 +3772,8 @@ button {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border: 1px solid var(--illu-border-soft);
   border-radius: 8px;
   background: var(--illu-surface-2);
@@ -3783,49 +3789,49 @@ button {
 }
 
 .batch-action-modal__tag-main {
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .batch-action-modal__tag-sub {
   color: var(--illu-text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .batch-action-modal__placeholder {
   margin: 4px 0 0;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .import-library-picker h3 {
   margin: 0;
   color: var(--illu-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .import-library-picker p {
   margin: 0;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .import-library-picker__list {
   display: grid;
-  max-height: 280px;
-  gap: 6px;
+  max-height: 300px;
+  gap: 8px;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 2px;
 }
 
 .import-library-picker__option {
-  min-height: 34px;
-  padding: 7px 10px;
+  min-height: 40px;
+  padding: 9px 12px;
   border: 1px solid var(--illu-border-soft);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   background: var(--illu-surface-2);
   text-align: left;
   cursor: pointer;
@@ -3856,10 +3862,12 @@ button {
 
 .tag-manager-modal {
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
-  width: min(960px, calc(100vw - 80px));
-  height: min(660px, calc(100dvh - 90px));
-  min-height: 420px;
+  grid-template-rows: 54px minmax(0, 1fr);
+  width: min(1100px, 78vw);
+  height: min(760px, 78dvh);
+  max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 56px);
+  min-height: 440px;
   border: 1px solid var(--illu-border);
   border-radius: 16px;
   background: var(--illu-surface);
@@ -3875,18 +3883,18 @@ button {
   justify-content: space-between;
   gap: 10px;
   min-height: 0;
-  padding: 0 18px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--illu-border-soft);
 }
 
 .tag-manager-modal__title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-height: 0;
   min-width: 0;
   color: var(--illu-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -3897,13 +3905,13 @@ button {
 
 .tag-manager-modal__close {
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text-2);
   background: transparent;
   cursor: pointer;
@@ -3918,28 +3926,28 @@ button {
 .tag-manager-modal__content {
   display: grid;
   min-height: 0;
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  grid-template-columns: minmax(240px, 280px) minmax(0, 1fr);
 }
 
 .tag-manager-modal__folders {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 12px;
   min-height: 0;
-  padding: 14px;
+  padding: 16px;
   border-right: 1px solid var(--illu-border-soft);
   background: var(--illu-surface-2);
 }
 
 .tag-manager-modal__section-title {
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
 .tag-manager-modal__folder-list {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   align-content: start;
   min-height: 0;
   overflow: auto;
@@ -3950,13 +3958,13 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text-2);
   background: transparent;
-  font-size: 12px;
+  font-size: 13.5px;
   text-align: left;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -3997,13 +4005,13 @@ button {
 
 .tag-manager-modal__create-input {
   min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   background: var(--illu-input-bg);
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -4016,22 +4024,22 @@ button {
 
 .tag-manager-modal__action {
   width: 100%;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 12px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 14px;
 }
 
 .tag-manager-modal__create-row .tag-manager-modal__action {
   width: auto;
-  min-width: 68px;
+  min-width: 76px;
 }
 
 .tag-manager-modal__tags {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 12px;
   min-height: 0;
-  padding: 14px 16px;
+  padding: 16px 20px;
   background: var(--illu-surface);
 }
 
@@ -4562,9 +4570,9 @@ button {
 
 .image-detail-modal__dialog {
   display: grid;
-  width: min(440px, calc(100vw - 80px));
-  gap: 12px;
-  padding: 16px 18px;
+  width: min(480px, calc(100vw - 64px));
+  gap: 14px;
+  padding: 20px 22px;
   border: 1px solid var(--illu-border);
   border-radius: 14px;
   background: var(--illu-surface);
@@ -4574,34 +4582,34 @@ button {
 }
 
 .image-detail-modal__dialog--wide {
-  width: min(540px, calc(100vw - 80px));
+  width: min(580px, calc(100vw - 64px));
 }
 
 .image-detail-modal__dialog h4 {
   margin: 0;
   color: var(--illu-text);
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
 }
 
 .image-detail-modal__dialog-text {
   margin: 0;
   color: var(--illu-text-2);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
 .image-detail-modal__dialog-input {
   width: 100%;
   min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 10px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--illu-border);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   background: var(--illu-input-bg);
   outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -4619,7 +4627,7 @@ button {
 
 .image-detail-modal__existing-tags-title {
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -4640,13 +4648,13 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: 38px;
+  padding: 7px 12px;
   border: 1px solid var(--illu-border-soft);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
   background: var(--illu-surface-2);
-  font-size: 12px;
+  font-size: 13.5px;
   cursor: pointer;
   text-align: left;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -4705,10 +4713,10 @@ button {
 .image-detail-modal__dialog-option {
   display: grid;
   gap: 2px;
-  min-height: 34px;
-  padding: 7px 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border: 1px solid var(--illu-border-soft);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--illu-text);
   background: var(--illu-surface-2);
   text-align: left;
@@ -4729,7 +4737,7 @@ button {
 
 .image-detail-modal__dialog-option-main {
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13.5px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4741,7 +4749,7 @@ button {
   min-width: 0;
   text-align: right;
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4750,7 +4758,7 @@ button {
 .image-detail-modal__dialog-empty {
   margin: 0;
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .image-detail-modal__dialog-actions {
@@ -5469,8 +5477,10 @@ button {
 }
 
 .settings-modal {
-  width: min(880px, calc(100vw - 48px));
-  height: min(640px, calc(100dvh - 56px));
+  width: min(1240px, 80vw);
+  height: min(880px, 80dvh);
+  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 48px);
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -5498,8 +5508,8 @@ button {
 }
 
 .settings-modal__header {
-  height: 48px;
-  padding: 0 18px;
+  height: 56px;
+  padding: 0 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5510,7 +5520,7 @@ button {
 .settings-modal__title-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .settings-modal__header-icon {
@@ -5518,25 +5528,25 @@ button {
 }
 
 .settings-modal__title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .settings-modal__version {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--illu-border-soft);
   background: var(--illu-surface-2);
   color: var(--illu-text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .settings-modal__close {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--illu-text-2);
   display: grid;
@@ -5556,18 +5566,18 @@ button {
 }
 
 .settings-nav {
-  width: 188px;
+  width: 224px;
   flex-shrink: 0;
-  padding: 12px;
+  padding: 16px 14px;
   border-right: 1px solid var(--illu-border-soft);
   background: var(--illu-surface-2);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .settings-nav__divider {
-  margin: 4px 0;
+  margin: 6px 0;
   border-top: 1px solid var(--illu-border-soft);
 }
 
@@ -5576,13 +5586,13 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 11px;
+  gap: 10px;
+  padding: 10px 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -5604,15 +5614,15 @@ button {
 .settings-nav__item-main {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
 .settings-nav__badge {
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--illu-accent-soft);
   color: var(--illu-accent-text);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
@@ -5620,10 +5630,10 @@ button {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 20px 22px 24px;
+  padding: 26px 30px 32px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   scrollbar-width: thin;
   scrollbar-color: rgb(128 145 165 / 0.32) transparent;
 }
@@ -5644,19 +5654,19 @@ button {
 
 .settings-category {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 
 .settings-category__head h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
 }
 
 .settings-category__head p {
-  margin: 4px 0 0;
-  font-size: 12px;
+  margin: 6px 0 0;
+  font-size: 13.5px;
   color: var(--illu-text-muted);
 }
 
@@ -5668,9 +5678,9 @@ button {
 }
 
 .settings-card--padded {
-  padding: 14px 16px;
+  padding: 18px 20px;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .settings-card--inline {
@@ -5678,7 +5688,7 @@ button {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
 }
 
 .settings-card--divided > * + * {
@@ -5686,12 +5696,12 @@ button {
 }
 
 .settings-card--highlight {
-  padding: 13px 16px;
+  padding: 16px 20px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   background: var(--illu-accent-soft);
   border-color: var(--illu-accent-border);
 }
@@ -5701,16 +5711,16 @@ button {
 }
 
 .settings-card__title {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--illu-text);
 }
 
 .settings-card__subtitle {
-  margin: 3px 0 0;
-  font-size: 12px;
+  margin: 4px 0 0;
+  font-size: 13px;
   color: var(--illu-text-muted);
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .settings-card__subtitle code {
@@ -5721,11 +5731,11 @@ button {
 }
 
 .settings-switch-row {
-  padding: 12px 16px;
+  padding: 15px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 20px;
 }
 
 .settings-switch-row__copy {
@@ -5736,34 +5746,34 @@ button {
 .settings-switch-row__title-wrap {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .settings-switch-row__title {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--illu-text);
 }
 
 .settings-switch-row__badge {
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 6px;
   background: var(--illu-accent-soft);
   color: var(--illu-accent-text);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
 .settings-switch-row__desc {
-  margin: 3px 0 0;
-  font-size: 12px;
+  margin: 4px 0 0;
+  font-size: 13px;
   color: var(--illu-text-muted);
 }
 
 .illu-switch {
   position: relative;
-  width: 38px;
-  height: 22px;
+  width: 44px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -5778,8 +5788,8 @@ button {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
@@ -5791,7 +5801,7 @@ button {
 }
 
 .illu-switch[aria-checked="true"]::after {
-  transform: translateX(16px);
+  transform: translateX(20px);
 }
 
 .illu-switch:disabled {
@@ -5800,15 +5810,15 @@ button {
 }
 
 .settings-gpu-status {
-  padding: 10px 16px;
+  padding: 12px 20px;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .settings-task-row {
-  padding: 12px 16px;
+  padding: 15px 20px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .settings-task-row__main {
@@ -5816,12 +5826,15 @@ button {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .settings-one-click-btn {
   flex-shrink: 0;
-  padding: 8px 16px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 20px;
+  font-size: 14px;
 }
 
 .image-detail-modal__dialog-layer--top {

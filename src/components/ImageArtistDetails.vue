@@ -287,7 +287,7 @@ async function refreshProfile() {
           :disabled="busy"
           @click="menu = !menu"
         >
-          <More theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <More theme="outline" :size="18" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         </button>
       </div>
 
@@ -300,7 +300,7 @@ async function refreshProfile() {
           title="在软件图库中查看该画师全部作品"
           @click="emit('browse', detail.artist)"
         >
-          <Search theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Search theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>看全部 ({{ detail.artistImageCount }})</span>
         </button>
         <button
@@ -311,7 +311,7 @@ async function refreshProfile() {
           @click="openX(detail.artist)"
         >
           <span>X 主页</span>
-          <LinkOut theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <LinkOut theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         </button>
       </div>
 
@@ -326,30 +326,30 @@ async function refreshProfile() {
           @click="openX(separateSource)"
         >
           <span>打开</span>
-          <LinkOut theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <LinkOut theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         </button>
       </div>
 
       <!-- 展开的更多操作菜单 -->
       <div v-if="menu" class="artist-card__menu">
         <button type="button" :disabled="busy || refreshing" @click="refreshProfile()">
-          <Refresh theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Refresh theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>{{ refreshing ? '正在刷新 X 资料…' : '刷新 X 资料' }}</span>
         </button>
         <button type="button" :disabled="busy" @click="begin('nickname')">
-          <Edit theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Edit theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>编辑本地昵称（全部作品生效）</span>
         </button>
         <button type="button" :disabled="busy" @click="begin('artist')">
-          <Switch theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Switch theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>更改这张图的画师 ID</span>
         </button>
         <button type="button" class="is-warn" :disabled="busy" @click="markAsRepost()">
-          <Inbox theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Inbox theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>标记 @{{ detail.artist.handle }} 为搬运/来源号</span>
         </button>
         <button v-if="detail.mode !== 'unknown'" type="button" class="is-danger" :disabled="busy" @click="setMode('unknown')">
-          <Close theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>设为画师未知</span>
         </button>
         <button v-if="detail.mode !== 'auto'" type="button" :disabled="busy" @click="setMode('auto')">
@@ -373,12 +373,12 @@ async function refreshProfile() {
           @click="openX(separateSource)"
         >
           <span>来源</span>
-          <LinkOut theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <LinkOut theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         </button>
       </div>
       <div class="artist-card__source-only-actions">
         <button type="button" class="artist-card__action-btn is-primary" :disabled="busy" @click="begin('artist')">
-          <Plus theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Plus theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>手动指定真正的画师</span>
         </button>
         <button
@@ -407,7 +407,7 @@ async function refreshProfile() {
           恢复自动
         </button>
         <button type="button" class="artist-card__action-btn is-primary is-compact" :disabled="busy" @click="begin('artist')">
-          <Plus theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <Plus theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           <span>关联画师</span>
         </button>
       </div>

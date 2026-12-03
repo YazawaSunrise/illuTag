@@ -247,7 +247,7 @@ defineProps<{
       >
         <template v-if="folderContextMenu.kind === 'space'">
           <button type="button" @click="handlers.openCreateFolderDraft(null, folderContextMenu.x, folderContextMenu.y)">
-            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <FolderPlus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>新建文件夹</span>
           </button>
         </template>
@@ -256,11 +256,11 @@ defineProps<{
             type="button"
             @click="handlers.openCreateFolderDraft(folderContextMenu.folderId, folderContextMenu.x, folderContextMenu.y)"
           >
-            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <FolderPlus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>新建子文件夹</span>
           </button>
           <button type="button" @click="handlers.startUserFolderRename(folderContextMenu.folderId)">
-            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Edit class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>重命名</span>
           </button>
           <button
@@ -268,12 +268,12 @@ defineProps<{
             type="button"
             @click="handlers.openFolderRuleEditor(folderContextMenu.folderId)"
           >
-            <Filter class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Filter class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>编辑规则</span>
           </button>
           <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteUserFolder(folderContextMenu.folderId)">
-            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Delete class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>删除文件夹</span>
           </button>
         </template>

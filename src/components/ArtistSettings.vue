@@ -413,7 +413,7 @@ function saveConfigOnly() {
             :disabled="busy || rules.length >= 32"
             @click="addRule()"
           >
-            <Plus theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Plus theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>添加规则</span>
           </button>
         </div>
@@ -464,7 +464,7 @@ function saveConfigOnly() {
                 :disabled="index === 0"
                 @click="move(index, -1)"
               >
-                <Up theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <Up theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -474,7 +474,7 @@ function saveConfigOnly() {
                 :disabled="index + 1 === rules.length"
                 @click="move(index, 1)"
               >
-                <Down theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <Down theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -483,7 +483,7 @@ function saveConfigOnly() {
                 aria-label="删除规则"
                 @click="removeRule(index)"
               >
-                <Close theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -556,7 +556,7 @@ function saveConfigOnly() {
               :disabled="busy"
               @click="removeRepostAccount(index)"
             >
-              <Close theme="outline" :size="11" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <Close theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -611,7 +611,7 @@ function saveConfigOnly() {
 <style scoped>
 .artist-settings {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 
@@ -625,7 +625,7 @@ function saveConfigOnly() {
 .artist-settings__add-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -633,21 +633,21 @@ function saveConfigOnly() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .artist-settings__presets-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--illu-text-muted);
 }
 
 .artist-settings__preset-chip {
-  padding: 4px 9px;
-  border-radius: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
   border: 1px solid var(--illu-border);
   background: var(--illu-surface);
   color: var(--illu-text-2);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -667,15 +667,15 @@ function saveConfigOnly() {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .artist-settings__empty-rules {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 8px;
   border: 1px dashed var(--illu-border);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--illu-text-muted);
 }
 
@@ -683,67 +683,71 @@ function saveConfigOnly() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
   border: 1px solid var(--illu-border-soft);
   background: var(--illu-surface);
 }
 
 .artist-settings__rule-index {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
   background: var(--illu-surface-3);
   color: var(--illu-text-2);
 }
 
 .artist-settings__pattern-input {
-  flex: 1 1 220px;
+  flex: 1 1 240px;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .artist-settings__role-select {
-  width: 126px;
+  width: 140px;
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .artist-settings__rule-btns {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .artist-settings__icon {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   padding: 0;
   display: inline-grid;
   place-items: center;
 }
 
 .artist-settings__live-test {
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--illu-border-soft);
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .artist-settings__live-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .artist-settings__sample-input {
   width: 100%;
   box-sizing: border-box;
+  height: auto;
+  min-height: 82px;
+  padding: 10px 12px;
   resize: vertical;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -751,14 +755,14 @@ function saveConfigOnly() {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--illu-danger);
   background: var(--illu-danger-soft);
 }
 
 .artist-settings__sample-results {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .artist-settings__sample-row {
@@ -767,11 +771,11 @@ function saveConfigOnly() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--illu-border-soft);
   background: var(--illu-surface);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .artist-settings__sample-name {
@@ -781,13 +785,13 @@ function saveConfigOnly() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 380px;
+  max-width: 440px;
 }
 
 .artist-settings__sample-badge {
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -803,7 +807,7 @@ function saveConfigOnly() {
 
 .artist-settings__sample-miss {
   color: var(--illu-text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .artist-settings__repost-form {
@@ -819,19 +823,19 @@ function saveConfigOnly() {
 .artist-settings__repost-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .artist-settings__repost-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid var(--illu-border);
   background: var(--illu-surface);
   color: var(--illu-text);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .artist-settings__repost-remove {
@@ -868,9 +872,9 @@ function saveConfigOnly() {
 }
 
 .artist-settings__sync-bar {
-  padding: 12px 16px;
+  padding: 15px 20px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .artist-settings__sync-head {

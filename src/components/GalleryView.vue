@@ -698,7 +698,7 @@ function onSearchWheel(event: WheelEvent) {
                   aria-label="移除标签"
                   @click.stop="handlers.removeSearchZhSuggestion(tag.tagEn)"
                 >
-                  <CloseSmall theme="outline" :size="10" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <CloseSmall theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                 </button>
               </span>
             </div>
@@ -838,7 +838,7 @@ function onSearchWheel(event: WheelEvent) {
                 <Search
                   class="gallery-search__lens-icon-search"
                   theme="outline"
-                  :size="16"
+                  :size="20"
                   :stroke-width="3"
                   stroke-linecap="round"
                   stroke-linejoin="round"
@@ -998,7 +998,7 @@ function onSearchWheel(event: WheelEvent) {
                 v-if="searchRunning"
                 class="gallery-search__submit-icon is-loading"
                 theme="outline"
-                :size="16"
+                :size="18"
                 :stroke-width="3"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -1008,7 +1008,7 @@ function onSearchWheel(event: WheelEvent) {
                 v-else
                 class="gallery-search__submit-icon"
                 theme="outline"
-                :size="16"
+                :size="18"
                 :stroke-width="3"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -1028,7 +1028,7 @@ function onSearchWheel(event: WheelEvent) {
           <CircleDoubleUp
             class="gallery-search__back-top-icon"
             theme="outline"
-            :size="18"
+            :size="20"
             :stroke-width="3"
             stroke-linecap="round"
             stroke-linejoin="round"
@@ -1048,7 +1048,7 @@ function onSearchWheel(event: WheelEvent) {
             <AppSwitch
               class="gallery-search__browse-mode-icon"
               theme="outline"
-              :size="18"
+              :size="20"
               :stroke-width="3"
               stroke-linecap="round"
               stroke-linejoin="round"
@@ -1097,7 +1097,7 @@ function onSearchWheel(event: WheelEvent) {
         @click="handlers.leaveArtistGallery()"
       >
         <span>{{ artistScopeName }} 的作品</span>
-        <CloseSmall :size="14" />
+        <CloseSmall :size="16" />
       </button>
     </div>
     <div v-else-if="showUnclassifiedToggle" class="gallery-unclassified-toggle-row">
@@ -1167,7 +1167,7 @@ function onSearchWheel(event: WheelEvent) {
         aria-label="取消批量操作"
         @click="handlers.exitGalleryBatchMode()"
       >
-        <Close theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <Close theme="outline" :size="17" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
       </button>
     </div>
   </section>

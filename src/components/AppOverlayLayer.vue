@@ -47,7 +47,7 @@ defineProps<{
         :disabled="isCopying"
         @click="handlers.copyReferenceBoardItemToClipboard(referenceBoardCanvasMenu.itemId)"
       >
-        <Copy class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <Copy class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>复制</span>
       </button>
       <button
@@ -55,40 +55,40 @@ defineProps<{
         type="button"
         @click="handlers.importSelectedReferenceItemToLibrary(referenceBoardCanvasMenu.itemId)"
       >
-        <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <FolderPlus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>加入图库</span>
       </button>
       <button type="button" @click="handlers.exportReferenceBoardItem(referenceBoardCanvasMenu.itemId)">
-        <Export class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <Export class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>导出到本地</span>
       </button>
       <button type="button" @click="handlers.flipReferenceBoardItemHorizontal(referenceBoardCanvasMenu.itemId)">
-        <FlipHorizontally class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <FlipHorizontally class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>水平翻转</span>
       </button>
       <button type="button" @click="handlers.flipReferenceBoardItemVertical(referenceBoardCanvasMenu.itemId)">
-        <FlipVertically class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <FlipVertically class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>垂直翻转</span>
       </button>
       <div class="context-menu__divider" aria-hidden="true" />
       <button class="is-danger" type="button" @click="handlers.removeReferenceBoardItem(referenceBoardCanvasMenu.itemId)">
-        <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <Delete class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>删除</span>
       </button>
     </template>
     <template v-else>
       <button type="button" @click="handlers.pasteReferenceBoardContent(referenceBoardCanvasMenu.worldX, referenceBoardCanvasMenu.worldY)">
-        <Clipboard class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <Clipboard class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>粘贴</span>
       </button>
       <button type="button" @click="handlers.autoArrangeActiveReferenceBoard()">
-        <AllApplication class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <AllApplication class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
         <span>自动排列图片</span>
       </button>
     </template>
     <div class="context-menu__divider" aria-hidden="true" />
     <button type="button" @click="handlers.toggleReferenceBoardSidebarsDisabled()">
-      <Eyes class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+      <Eyes class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
       <span>{{ referenceBoardSidebarsDisabled ? '启用侧栏' : '禁用侧栏' }}</span>
     </button>
   </div>

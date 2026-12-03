@@ -357,7 +357,7 @@ function onBoardClick(boardId: number) {
               handlers.openBoardDraft('board', boardContextMenu.folderId, boardContextMenu.x, boardContextMenu.y)
             "
           >
-            <Plus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Plus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>新建参考板</span>
           </button>
           <button
@@ -365,7 +365,7 @@ function onBoardClick(boardId: number) {
             type="button"
             @click="handlers.openBoardDraft('folder', null, boardContextMenu.x, boardContextMenu.y)"
           >
-            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <FolderPlus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>新建参考板文件夹</span>
           </button>
         </template>
@@ -376,31 +376,31 @@ function onBoardClick(boardId: number) {
               handlers.openBoardDraft('board', boardContextMenu.folderId, boardContextMenu.x, boardContextMenu.y)
             "
           >
-            <Plus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Plus class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>新建参考板</span>
           </button>
           <button type="button" @click="handlers.renameReferenceBoardFolder(boardContextMenu.folderId)">
-            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Edit class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>重命名文件夹</span>
           </button>
           <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteReferenceBoardFolder(boardContextMenu.folderId)">
-            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Delete class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>删除文件夹</span>
           </button>
         </template>
         <template v-else>
           <button type="button" @click="handlers.toggleReferenceBoardPreview(boardContextMenu.boardId)">
-            <PreviewOpen class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <PreviewOpen class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>{{ isPreviewed(boardContextMenu.boardId) ? '取消预览参考板' : '预览参考板' }}</span>
           </button>
           <button type="button" @click="handlers.renameReferenceBoard(boardContextMenu.boardId)">
-            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Edit class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>重命名参考板</span>
           </button>
           <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteReferenceBoard(boardContextMenu.boardId)">
-            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <Delete class="context-menu__icon" theme="outline" :size="16" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
             <span>删除参考板</span>
           </button>
         </template>
