@@ -2465,6 +2465,21 @@ button {
   color: #aeb9c5;
 }
 
+.setting-toggle {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 10px;
+  color: #d6dde5;
+  cursor: pointer;
+}
+
+.setting-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #82d5b8;
+}
+
 .settings__progress {
   margin: -2px 0 2px;
   color: #9fb0c3;
@@ -2809,17 +2824,16 @@ button {
 }
 
 .settings__segmented-row {
-  display: grid;
-  grid-template-columns: minmax(0, 14rem) max-content;
+  display: flex;
   align-items: center;
   gap: 12px;
   max-width: 920px;
+  margin: -2px 0 6px 28px;
 }
 
 .settings__segmented-label {
   color: #aab6c5;
   font-size: 12px;
-  overflow-wrap: anywhere;
 }
 
 .settings__segmented-control {
@@ -4628,6 +4642,7 @@ button {
 .app-shell.theme-light .folder-tree__row,
 .app-shell.theme-light .board-folder-row,
 .app-shell.theme-light .board-row,
+.app-shell.theme-light .setting-toggle,
 .app-shell.theme-light .folder-row {
   color: #1f2937;
 }

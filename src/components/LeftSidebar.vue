@@ -36,7 +36,7 @@ defineProps<{
   visible: boolean
   sidebarPinned: boolean
   viewMode: ViewMode
-  activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash' | null
+  activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash'
   tagManagerOpen: boolean
   folderTree: FolderTreeItem[]
   imageDragActive: boolean

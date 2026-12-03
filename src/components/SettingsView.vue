@@ -1,8 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, ref, toRefs } from 'vue'
-import ArtistSettings from './ArtistSettings.vue'
-import SettingsBinaryChoice from './SettingsBinaryChoice.vue'
-import type { ArtistConfig } from '../types/artists'
+import { computed, ref, toRefs } from 'vue'
 import type { FolderImageDropMode, InferenceDevice } from '../composables/useAppSettings'
 import type { GpuRuntimeStatus } from '../composables/useGpuRuntime'
 import { formatClipImageDevice, type ClipImageDeviceStatus } from '../types/app-state'
@@ -39,25 +36,6 @@ const organizedExportScope = ref<'all' | 'selected'>('all')
 const selectedOrganizedFolderIds = ref<Set<number>>(new Set())
 const processingFailuresExpanded = ref(false)
 const processingFailureVisibleLimit = ref(200)
-const categories = [
-  ['interface', '界面与操作'],
-  ['library', '图库与数据'],
-  ['scan', '扫描与 AI'],
-  ['artists', '画师与来源'],
-  ['about', '关于'],
-] as const
-const category = ref<(typeof categories)[number][0]>('interface')
-const scroller = ref<HTMLElement | null>(null)
-
-async function selectCategory(value: typeof category.value) {
-  if (category.value === value) return
-  category.value = value
-  await nextTick()
-  if (scroller.value) {
-    scroller.value.scrollTop = 0
-    props.handlers.onSettingsScroll?.({ target: scroller.value })
-  }
-}
 
 function openExportDialog(mode: Exclude<ExportDialogMode, null>) {
   exportDialogMode.value = mode
@@ -72,7 +50,6 @@ function closeExportDialog() {
 }
 
 const props = defineProps<{
-  artistConfig: ArtistConfig | null
   sidebarPinned: boolean
   autoHideTitlebarInWindowMode: boolean
   autoFixRightSidebarOnPreview: boolean
@@ -294,42 +271,65 @@ function organizedExportSelection() {
 </script>
 
 <template>
-  <div class="settings-frame">
-    <nav class="settings-nav" aria-label="设置分类">
-      <button v-for="[key, title] in categories" :key="key" type="button" :aria-pressed="category === key"
-        @click="selectCategory(key)">{{ title }}</button>
-    </nav>
-    <section ref="scroller" class="settings" @scroll.passive="handlers.onSettingsScroll?.($event)">
-    <section v-show="category === 'interface'" class="settings-category" aria-label="界面与操作">
-    <h2>界面与操作</h2>
+  <section class="settings" @scroll.passive="handlers.onSettingsScroll?.($event)">
+    <div class="settings__header">
+      <div>
+        <h2>Tips</h2>
+        <p>推荐按从上往下的顺序进行生成缩略图、自然语言等工作，或直接点击“扫描并创建所有索引文件”</p>
+      </div>
+    </div>
 
-    <SettingsBinaryChoice label="左侧栏常开" :value="sidebarPinned" @change="handlers.setSidebarPinned" />
-    <SettingsBinaryChoice
-      label="窗口模式下自动隐藏标题行"
-      :value="autoHideTitlebarInWindowMode"
-      @change="handlers.setAutoHideTitlebarInWindowMode"
-    />
-    <SettingsBinaryChoice
-      label="外观主题"
-      :value="themeMode === 'dark'"
-      off-label="浅色"
-      on-label="深色"
-      @change="handlers.setThemeMode($event ? 'dark' : 'light')"
-    />
-    <SettingsBinaryChoice
-      label="预览参考板时自动固定右侧栏"
-      :value="autoFixRightSidebarOnPreview"
-      @change="handlers.setAutoFixRightSidebarOnPreview"
-    />
-    <SettingsBinaryChoice label="显示可拖动滚动条" :value="showGalleryScrollbar" @change="handlers.setShowGalleryScrollbar" />
+    <label class="setting-toggle">
+      <input
+        :checked="sidebarPinned"
+        type="checkbox"
+        @change="handlers.setSidebarPinned(($event.target as HTMLInputElement).checked)"
+      />
+      <span>左侧栏常开</span>
+    </label>
+
+    <label class="setting-toggle">
+      <input
+        :checked="autoHideTitlebarInWindowMode"
+        type="checkbox"
+        @change="handlers.setAutoHideTitlebarInWindowMode(($event.target as HTMLInputElement).checked)"
+      />
+      <span>窗口模式下自动隐藏标题行</span>
+    </label>
+
+    <label class="setting-toggle">
+      <input
+        :checked="themeMode === 'dark'"
+        type="checkbox"
+        @change="handlers.setThemeMode(($event.target as HTMLInputElement).checked ? 'dark' : 'light')"
+      />
+      <span>深色模式（实验）</span>
+    </label>
+
+    <label class="setting-toggle">
+      <input
+        :checked="autoFixRightSidebarOnPreview"
+        type="checkbox"
+        @change="handlers.setAutoFixRightSidebarOnPreview(($event.target as HTMLInputElement).checked)"
+      />
+      <span>开启预览参考板时自动固定右侧栏</span>
+    </label>
+
+    <label class="setting-toggle">
+      <input
+        :checked="showGalleryScrollbar"
+        type="checkbox"
+        @change="handlers.setShowGalleryScrollbar(($event.target as HTMLInputElement).checked)"
+      />
+      <span>显示可拖动滚动条</span>
+    </label>
 
     <div v-if="showGalleryScrollbar" class="settings__segmented-row">
-      <span id="gallery-scrollbar-sidebar-label" class="settings__segmented-label">瀑布流右侧栏</span>
-      <div class="settings__segmented-control" role="group" aria-labelledby="gallery-scrollbar-sidebar-label">
+      <span class="settings__segmented-label">瀑布流右侧栏</span>
+      <div class="settings__segmented-control">
         <button
           type="button"
           :class="{ 'is-active': galleryScrollbarSidebarMode === 'hidden' }"
-          :aria-pressed="galleryScrollbarSidebarMode === 'hidden'"
           @click="handlers.setGalleryScrollbarSidebarMode('hidden')"
         >
           隐藏
@@ -337,13 +337,30 @@ function organizedExportSelection() {
         <button
           type="button"
           :class="{ 'is-active': galleryScrollbarSidebarMode === 'fixed' }"
-          :aria-pressed="galleryScrollbarSidebarMode === 'fixed'"
           @click="handlers.setGalleryScrollbarSidebarMode('fixed')"
         >
           固定
         </button>
       </div>
     </div>
+
+    <label class="setting-toggle">
+      <input
+        :checked="thumbnailCacheEnabled"
+        type="checkbox"
+        @change="handlers.setThumbnailCacheEnabled(($event.target as HTMLInputElement).checked)"
+      />
+      <span>启用缩略图缓存</span>
+    </label>
+
+    <label class="setting-toggle">
+      <input
+        :checked="autoScanOnStartup"
+        type="checkbox"
+        @change="handlers.setAutoScanOnStartup(($event.target as HTMLInputElement).checked)"
+      />
+      <span>启动时自动扫描</span>
+    </label>
 
     <div class="settings__segmented-row">
       <span id="folder-image-drop-mode-label" class="settings__segmented-label">拖动图片到文件夹时</span>
@@ -366,12 +383,7 @@ function organizedExportSelection() {
         </button>
       </div>
     </div>
-    </section>
 
-    <section v-show="category === 'scan'" class="settings-category" aria-label="扫描与 AI">
-    <h2>扫描与 AI</h2>
-    <SettingsBinaryChoice label="缩略图缓存" :value="thumbnailCacheEnabled" @change="handlers.setThumbnailCacheEnabled" />
-    <SettingsBinaryChoice label="启动时自动扫描" :value="autoScanOnStartup" @change="handlers.setAutoScanOnStartup" />
     <div class="settings__segmented-row">
       <span id="inference-device-label" class="settings__segmented-label">AI 推理设备</span>
       <div class="settings__segmented-control" role="group" aria-labelledby="inference-device-label">
@@ -798,15 +810,6 @@ function organizedExportSelection() {
       </div>
     </section>
 
-    </section>
-
-    <section v-show="category === 'artists'" class="settings-category" aria-label="画师与来源">
-      <h2>画师与来源</h2>
-      <ArtistSettings :config="artistConfig" @saved="handlers.onArtistSettingsSaved" @applied="handlers.onArtistRecognitionApplied" />
-    </section>
-
-    <section v-show="category === 'about'" class="settings-category" aria-label="关于">
-    <h2>关于</h2>
     <div class="settings__export-actions">
       <button
         class="secondary-button"
@@ -828,10 +831,7 @@ function organizedExportSelection() {
         {{ updateStatusText || `当前版本 ${appVersion}` }}
       </span>
     </div>
-    </section>
 
-    <section v-show="category === 'library'" class="settings-category" aria-label="图库与数据">
-    <h2>图库与数据</h2>
     <section class="settings-data-group" aria-labelledby="settings-data-directory-heading">
       <h3 id="settings-data-directory-heading">数据目录</h3>
       <div class="settings__data-directory">
@@ -870,36 +870,35 @@ function organizedExportSelection() {
     </section>
 
     <section class="settings-data-group" aria-labelledby="settings-source-folders-heading">
-    <h3 id="settings-source-folders-heading">图库文件夹 · 原图位置</h3>
-    <form class="folder-form" @submit.prevent>
-      <input
-        :value="folderPathInput"
-        class="folder-input"
-        type="text"
-        placeholder="例如 C:\Users\ASUS\Pictures\Reference"
-        autocomplete="off"
-        @input="handlers.setFolderPathInput(($event.target as HTMLInputElement).value)"
-      />
-      <button class="primary-button" type="button" :disabled="isPickingFolder || isAddingFolder" @click="handlers.pickFolder()">
-        选择并添加图库文件夹
-      </button>
-    </form>
-
-    <div v-if="folders.length > 0" class="folder-list">
-      <div v-for="folder in folders" :key="folder.path" class="folder-row">
-        <span>{{ folder.path }}</span>
-        <button
-          class="danger-button"
-          type="button"
-          :disabled="isLoading"
-          @click="handlers.removeFolder(folder.path)"
-        >
-          移除索引
+      <h3 id="settings-source-folders-heading">图库文件夹 · 原图位置</h3>
+      <form class="folder-form" @submit.prevent>
+        <input
+          :value="folderPathInput"
+          class="folder-input"
+          type="text"
+          placeholder="例如 C:\Users\ASUS\Pictures\Reference"
+          autocomplete="off"
+          @input="handlers.setFolderPathInput(($event.target as HTMLInputElement).value)"
+        />
+        <button class="primary-button" type="button" :disabled="isPickingFolder || isAddingFolder" @click="handlers.pickFolder()">
+          选择并添加图库文件夹
         </button>
+      </form>
+
+      <div v-if="folders.length > 0" class="folder-list">
+        <div v-for="folder in folders" :key="folder.path" class="folder-row">
+          <span>{{ folder.path }}</span>
+          <button
+            class="danger-button"
+            type="button"
+            :disabled="isLoading"
+            @click="handlers.removeFolder(folder.path)"
+          >
+            移除索引
+          </button>
+        </div>
       </div>
-    </div>
-    <div v-else class="empty-panel">还没有图库文件夹。</div>
-    </section>
+      <div v-else class="empty-panel">还没有图库文件夹。</div>
     </section>
 
     <p v-if="errorText" class="error">{{ errorText }}</p>
@@ -988,81 +987,20 @@ function organizedExportSelection() {
       </article>
     </div>
   </section>
-  </div>
 </template>
 
 <style scoped>
-.settings-frame {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  container: settings-workspace / inline-size;
-}
-.settings-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 18px 10px;
-  border-inline-end: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-}
-.settings-nav button {
-  flex-shrink: 0;
-  text-align: start;
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  padding: 8px 10px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.settings-nav button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-.settings-nav button[aria-pressed="true"] {
-  background: color-mix(in srgb, #5788bc 26%, transparent);
-  font-weight: 600;
-}
-.settings-category {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  max-width: 920px;
-}
-.settings-category h2 { margin: 0 0 6px; font-size: 19px; }
-.settings-category .folder-list { flex: 0 0 auto; }
 .settings-data-group {
   display: grid;
   gap: 10px;
   min-width: 0;
+  max-width: 920px;
   padding-bottom: 12px;
   border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
 .settings-data-group:last-child { border-bottom: 0; }
 .settings-data-group h3 { margin: 0; font-size: 15px; }
 .settings-data-group .error { margin: 0; }
-.settings-frame > .settings-nav,
-.settings-frame > .settings { grid-row: 1 / -1; }
-:global(.app-shell.is-window-maximized.is-settings-view.is-titlebar-pinned) .settings-frame {
-  padding-top: var(--app-titlebar-offset);
-}
-:global(.app-shell.is-window-maximized.is-settings-view.is-titlebar-pinned) .settings-frame .settings {
-  padding-top: 24px;
-}
-@container settings-workspace (max-width: 570px) {
-  .settings-frame > .settings-nav {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    border-inline-end: 0;
-    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-    padding: 6px 12px;
-  }
-  .settings-frame > .settings { grid-column: 1 / -1; grid-row: 2; padding-inline: 14px; }
-}
 .gpu-download-progress {
   width: min(260px, 100%);
 }

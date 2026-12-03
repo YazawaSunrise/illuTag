@@ -1803,7 +1803,6 @@ dependencies = [
  "calamine",
  "clipboard-win",
  "image",
- "regex",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",
