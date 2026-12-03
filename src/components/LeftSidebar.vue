@@ -36,7 +36,8 @@ defineProps<{
   visible: boolean
   sidebarPinned: boolean
   viewMode: ViewMode
-  activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash'
+  settingsOpen: boolean
+  activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash' | null
   tagManagerOpen: boolean
   folderTree: FolderTreeItem[]
   imageDragActive: boolean
@@ -219,7 +220,7 @@ defineProps<{
       <button
         class="sidebar__settings-button"
         type="button"
-        :class="{ 'is-active': viewMode === 'settings' }"
+        :class="{ 'is-active': settingsOpen }"
         aria-label="设置"
         title="设置"
         @click="handlers.openSettings()"

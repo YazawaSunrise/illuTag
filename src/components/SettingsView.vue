@@ -1,12 +1,23 @@
 ﻿<script setup lang="ts">
-import { computed, ref, toRefs } from 'vue'
+import Close from '@icon-park/vue-next/es/icons/Close'
+import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
+import Info from '@icon-park/vue-next/es/icons/Info'
+import Lightning from '@icon-park/vue-next/es/icons/Lightning'
+import Platte from '@icon-park/vue-next/es/icons/Platte'
+import SettingTwo from '@icon-park/vue-next/es/icons/SettingTwo'
+import Write from '@icon-park/vue-next/es/icons/Write'
+import { computed, nextTick, ref, toRefs } from 'vue'
 import type { FolderImageDropMode, InferenceDevice } from '../composables/useAppSettings'
 import type { GpuRuntimeStatus } from '../composables/useGpuRuntime'
 import { formatClipImageDevice, type ClipImageDeviceStatus } from '../types/app-state'
+import type { ArtistConfig } from '../types/artists'
+import ArtistSettings from './ArtistSettings.vue'
+import SettingsSwitch from './SettingsSwitch.vue'
 
 function formatGpuBytes(bytes: number) {
-  return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GiB' :
-    (bytes / 1024 ** 2).toFixed(0) + ' MiB'
+  return bytes >= 1024 ** 3
+    ? `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+    : `${(bytes / 1024 ** 2).toFixed(0)} MiB`
 }
 
 type LibraryFolder = {
@@ -30,12 +41,32 @@ type ImageProcessingFailureRecord = {
 
 type ThemeMode = 'light' | 'dark'
 type ExportDialogMode = 'migration' | 'organized' | null
+type SettingsCategory = 'interface' | 'library' | 'scan' | 'artists' | 'about'
 
 const exportDialogMode = ref<ExportDialogMode>(null)
 const organizedExportScope = ref<'all' | 'selected'>('all')
 const selectedOrganizedFolderIds = ref<Set<number>>(new Set())
 const processingFailuresExpanded = ref(false)
 const processingFailureVisibleLimit = ref(200)
+const category = ref<SettingsCategory>('interface')
+const scroller = ref<HTMLElement | null>(null)
+
+const categories = [
+  { key: 'interface' as const, title: '外观与交互', icon: Platte, badge: '' },
+  { key: 'library' as const, title: '图库与数据', icon: FolderOpen, badge: '' },
+  { key: 'scan' as const, title: '扫描与 AI', icon: Lightning, badge: '' },
+  { key: 'artists' as const, title: '画师识别', icon: Write, badge: '高阶' },
+  { key: 'about' as const, title: '关于与更新', icon: Info, badge: '' },
+]
+
+async function selectCategory(next: SettingsCategory) {
+  if (category.value === next) return
+  category.value = next
+  await nextTick()
+  if (scroller.value) {
+    scroller.value.scrollTop = 0
+  }
+}
 
 function openExportDialog(mode: Exclude<ExportDialogMode, null>) {
   exportDialogMode.value = mode
@@ -50,6 +81,7 @@ function closeExportDialog() {
 }
 
 const props = defineProps<{
+  artistConfig: ArtistConfig | null
   sidebarPinned: boolean
   autoHideTitlebarInWindowMode: boolean
   autoFixRightSidebarOnPreview: boolean
@@ -117,18 +149,59 @@ const props = defineProps<{
 }>()
 
 const {
-  sidebarPinned, autoHideTitlebarInWindowMode, autoFixRightSidebarOnPreview, showGalleryScrollbar,
-  galleryScrollbarSidebarMode, thumbnailCacheEnabled,
-  isThumbnailGenerationRunning, isThumbnailGenerationPaused, thumbnailProgressText, thumbnailProgressPercent, thumbnailRecentErrors,
-  isAtmosphereGenerationRunning, isAtmosphereGenerationPaused, atmosphereProgressText, atmosphereProgressPercent, atmosphereRecentErrors,
-  isColorSignatureGenerationRunning, isColorSignatureGenerationPaused, colorSignatureProgressText, colorSignatureProgressPercent, colorSignatureRecentErrors,
-  autoScanOnStartup, isOneClickScanRunning, isBackgroundScanRunning, isBackgroundScanPaused, scanProgressText, scanRecentErrors,
-  isNaturalLanguageScanRunning, isNaturalLanguageScanPaused, naturalLanguageScanProgressText, naturalLanguageScanRecentErrors,
-  themeMode, appVersion, updateChecking, updateAvailable, updateLatestVersion, updateStatusText,
-  dataDirectoryPath, dataDirectoryWarning, legacyDataDirectoryPath, isSelectingDataDirectory, nextDataDirectoryPath,
-  dataDirectorySelectionNotice, dataDirectorySelectionError,
-  folderPathInput, isPickingFolder, isAddingFolder, isLoading, errorText, folders, userFolders,
-  processingFailures, handlers,
+  artistConfig,
+  sidebarPinned,
+  autoHideTitlebarInWindowMode,
+  autoFixRightSidebarOnPreview,
+  showGalleryScrollbar,
+  galleryScrollbarSidebarMode,
+  thumbnailCacheEnabled,
+  isThumbnailGenerationRunning,
+  isThumbnailGenerationPaused,
+  thumbnailProgressText,
+  thumbnailProgressPercent,
+  thumbnailRecentErrors,
+  isAtmosphereGenerationRunning,
+  isAtmosphereGenerationPaused,
+  atmosphereProgressText,
+  atmosphereProgressPercent,
+  atmosphereRecentErrors,
+  isColorSignatureGenerationRunning,
+  isColorSignatureGenerationPaused,
+  colorSignatureProgressText,
+  colorSignatureProgressPercent,
+  colorSignatureRecentErrors,
+  autoScanOnStartup,
+  isOneClickScanRunning,
+  isBackgroundScanRunning,
+  isBackgroundScanPaused,
+  scanProgressText,
+  scanRecentErrors,
+  isNaturalLanguageScanRunning,
+  isNaturalLanguageScanPaused,
+  naturalLanguageScanProgressText,
+  naturalLanguageScanRecentErrors,
+  themeMode,
+  appVersion,
+  updateChecking,
+  updateAvailable,
+  updateStatusText,
+  dataDirectoryPath,
+  dataDirectoryWarning,
+  legacyDataDirectoryPath,
+  isSelectingDataDirectory,
+  nextDataDirectoryPath,
+  dataDirectorySelectionNotice,
+  dataDirectorySelectionError,
+  folderPathInput,
+  isPickingFolder,
+  isAddingFolder,
+  isLoading,
+  errorText,
+  folders,
+  userFolders,
+  processingFailures,
+  handlers,
 } = toRefs(props)
 
 const processingFailureTaskLabels: Record<string, string> = {
@@ -138,11 +211,14 @@ const processingFailureTaskLabels: Record<string, string> = {
 }
 
 const groupedProcessingFailures = computed(() => {
-  const groups = new Map<string, {
-    sourcePath: string
-    fileName: string
-    failures: ImageProcessingFailureRecord[]
-  }>()
+  const groups = new Map<
+    string,
+    {
+      sourcePath: string
+      fileName: string
+      failures: ImageProcessingFailureRecord[]
+    }
+  >()
   for (const failure of processingFailures.value) {
     const group = groups.get(failure.sourcePath) ?? {
       sourcePath: failure.sourcePath,
@@ -242,7 +318,10 @@ function selectedOrganizedFolderRoots() {
     let parentId = folder.parentId ?? null
     let hasSelectedAncestor = false
     while (parentId !== null) {
-      if (selected.has(parentId)) { hasSelectedAncestor = true; break }
+      if (selected.has(parentId)) {
+        hasSelectedAncestor = true
+        break
+      }
       parentId = userFolders.value.find((candidate) => candidate.id === parentId)?.parentId ?? null
     }
     if (!hasSelectedAncestor) selectedRoots.push(folder.id)
@@ -255,7 +334,10 @@ function excludedOrganizedFolderRoots(selectedRoots: number[]) {
   const excluded: number[] = []
   const walk = (parentId: number) => {
     for (const child of userFolderChildren.value.get(parentId) ?? []) {
-      if (!selected.has(child.id)) { excluded.push(child.id); continue }
+      if (!selected.has(child.id)) {
+        excluded.push(child.id)
+        continue
+      }
       walk(child.id)
     }
   }
@@ -271,637 +353,836 @@ function organizedExportSelection() {
 </script>
 
 <template>
-  <section class="settings" @scroll.passive="handlers.onSettingsScroll?.($event)">
-    <div class="settings__header">
-      <div>
-        <h2>Tips</h2>
-        <p>推荐按从上往下的顺序进行生成缩略图、自然语言等工作，或直接点击“扫描并创建所有索引文件”</p>
-      </div>
-    </div>
-
-    <label class="setting-toggle">
-      <input
-        :checked="sidebarPinned"
-        type="checkbox"
-        @change="handlers.setSidebarPinned(($event.target as HTMLInputElement).checked)"
-      />
-      <span>左侧栏常开</span>
-    </label>
-
-    <label class="setting-toggle">
-      <input
-        :checked="autoHideTitlebarInWindowMode"
-        type="checkbox"
-        @change="handlers.setAutoHideTitlebarInWindowMode(($event.target as HTMLInputElement).checked)"
-      />
-      <span>窗口模式下自动隐藏标题行</span>
-    </label>
-
-    <label class="setting-toggle">
-      <input
-        :checked="themeMode === 'dark'"
-        type="checkbox"
-        @change="handlers.setThemeMode(($event.target as HTMLInputElement).checked ? 'dark' : 'light')"
-      />
-      <span>深色模式（实验）</span>
-    </label>
-
-    <label class="setting-toggle">
-      <input
-        :checked="autoFixRightSidebarOnPreview"
-        type="checkbox"
-        @change="handlers.setAutoFixRightSidebarOnPreview(($event.target as HTMLInputElement).checked)"
-      />
-      <span>开启预览参考板时自动固定右侧栏</span>
-    </label>
-
-    <label class="setting-toggle">
-      <input
-        :checked="showGalleryScrollbar"
-        type="checkbox"
-        @change="handlers.setShowGalleryScrollbar(($event.target as HTMLInputElement).checked)"
-      />
-      <span>显示可拖动滚动条</span>
-    </label>
-
-    <div v-if="showGalleryScrollbar" class="settings__segmented-row">
-      <span class="settings__segmented-label">瀑布流右侧栏</span>
-      <div class="settings__segmented-control">
-        <button
-          type="button"
-          :class="{ 'is-active': galleryScrollbarSidebarMode === 'hidden' }"
-          @click="handlers.setGalleryScrollbarSidebarMode('hidden')"
-        >
-          隐藏
-        </button>
-        <button
-          type="button"
-          :class="{ 'is-active': galleryScrollbarSidebarMode === 'fixed' }"
-          @click="handlers.setGalleryScrollbarSidebarMode('fixed')"
-        >
-          固定
-        </button>
-      </div>
-    </div>
-
-    <label class="setting-toggle">
-      <input
-        :checked="thumbnailCacheEnabled"
-        type="checkbox"
-        @change="handlers.setThumbnailCacheEnabled(($event.target as HTMLInputElement).checked)"
-      />
-      <span>启用缩略图缓存</span>
-    </label>
-
-    <label class="setting-toggle">
-      <input
-        :checked="autoScanOnStartup"
-        type="checkbox"
-        @change="handlers.setAutoScanOnStartup(($event.target as HTMLInputElement).checked)"
-      />
-      <span>启动时自动扫描</span>
-    </label>
-
-    <div class="settings__segmented-row">
-      <span id="folder-image-drop-mode-label" class="settings__segmented-label">拖动图片到文件夹时</span>
-      <div class="settings__segmented-control" role="group" aria-labelledby="folder-image-drop-mode-label">
-        <button
-          type="button"
-          :class="{ 'is-active': folderImageDropMode === 'copy' }"
-          :aria-pressed="folderImageDropMode === 'copy'"
-          @click="handlers.requestFolderImageDropMode('copy')"
-        >
-          复制
-        </button>
-        <button
-          type="button"
-          :class="{ 'is-active': folderImageDropMode === 'move' }"
-          :aria-pressed="folderImageDropMode === 'move'"
-          @click="handlers.requestFolderImageDropMode('move')"
-        >
-          移动
-        </button>
-      </div>
-    </div>
-
-    <div class="settings__segmented-row">
-      <span id="inference-device-label" class="settings__segmented-label">AI 推理设备</span>
-      <div class="settings__segmented-control" role="group" aria-labelledby="inference-device-label">
-        <button
-          type="button"
-          :class="{ 'is-active': inferenceDevice === 'cpu' }"
-          :aria-pressed="inferenceDevice === 'cpu'"
-          :disabled="gpuRuntimeBusy"
-          @click="handlers.useCpuInference()"
-        >
-          CPU
-        </button>
-        <button
-          type="button"
-          :class="{ 'is-active': inferenceDevice === 'cuda' }"
-          :aria-pressed="inferenceDevice === 'cuda'"
-          :disabled="gpuRuntimeBusy"
-          @click="handlers.detectGpuRuntime()"
-        >
-          GPU
-        </button>
-      </div>
-    </div>
-    <div
-      v-if="gpuRuntimeStatus?.message || gpuRuntimeStatus?.source || gpuRuntimeError || wdActualDevice || clipImageDeviceStatus?.actualDevice"
-      class="settings__progress-group"
-    >
-      <p v-if="gpuRuntimeStatus?.source" class="settings__progress" :title="gpuRuntimeStatus.python ?? undefined">
-        GPU 来源：{{ gpuRuntimeStatus.source }}
-      </p>
-      <p v-if="gpuRuntimeStatus?.message" class="settings__progress" role="status">{{ gpuRuntimeStatus.message }}</p>
-      <p v-if="gpuRuntimeError" class="settings__progress" role="alert">{{ gpuRuntimeError }}</p>
-      <p v-if="wdActualDevice" class="settings__progress" role="status">
-        WD 打标实际设备：{{ wdActualDevice === 'cuda' ? 'GPU' : 'CPU' }}
-        <span v-if="wdRequestedDevice !== wdActualDevice && wdFallbackReason">（{{ wdFallbackReason }}）</span>
-      </p>
-      <p v-if="clipImageDeviceStatus?.actualDevice" class="settings__progress" role="status">
-        {{ formatClipImageDevice(clipImageDeviceStatus) }}
-      </p>
-      <template v-if="gpuRuntimeStatus?.kind === 'download'">
-        <p class="settings__progress">
-          预计下载 {{ formatGpuBytes(gpuRuntimeStatus.downloadBytes) }}，
-          建议预留 {{ formatGpuBytes(gpuRuntimeStatus.diskBytes) }} 磁盘空间。
-        </p>
-        <div class="settings__thumbnail-actions">
-          <button class="secondary-button" type="button" :disabled="gpuRuntimeBusy" @click="handlers.installGpuRuntime()">
-            下载并启用
-          </button>
+  <div class="settings-modal-layer" @click.self="handlers.closeSettings?.()">
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-label="设置">
+      <header class="settings-modal__header">
+        <div class="settings-modal__title-wrap">
+          <SettingTwo
+            class="settings-modal__header-icon"
+            theme="outline"
+            :size="16"
+            :stroke-width="3"
+            :fill="['currentColor']"
+            aria-hidden="true"
+          />
+          <span class="settings-modal__title">设置</span>
+          <span class="settings-modal__version">v{{ appVersion }}</span>
         </div>
-      </template>
-      <template v-if="gpuRuntimeInstalling">
-        <progress
-          v-if="gpuRuntimeStatus && gpuRuntimeStatus.downloadBytes > 0"
-          class="gpu-download-progress"
-          aria-label="GPU 依赖下载进度"
-          :value="gpuRuntimeStatus.downloadedBytes"
-          :max="gpuRuntimeStatus.downloadBytes"
-        />
-        <div class="settings__thumbnail-actions">
-          <button class="secondary-button" type="button" :disabled="gpuRuntimeCancelling" @click="handlers.cancelGpuRuntime()">
-            {{ gpuRuntimeCancelling ? '正在取消…' : '取消安装' }}
-          </button>
-        </div>
-      </template>
-      <div v-if="!gpuRuntimeBusy && ['error', 'cancelled'].includes(gpuRuntimeStatus?.kind ?? '')" class="settings__thumbnail-actions">
-        <button class="secondary-button" type="button" @click="handlers.detectGpuRuntime()">重试</button>
-      </div>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isOneClickScanRunning"
-        @click="handlers.runOneClickScan()"
-      >
-        {{ isOneClickScanRunning ? '扫描/创建索引文件中…' : '扫描并创建所有索引文件' }}
-      </button>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || isThumbnailGenerationRunning"
-        @click="handlers.startThumbnailGeneration()"
-      >
-        开始生成缩略图
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || !isThumbnailGenerationRunning || isThumbnailGenerationPaused"
-        @click="handlers.pauseThumbnailGeneration()"
-      >
-        暂停
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || !isThumbnailGenerationRunning || !isThumbnailGenerationPaused"
-        @click="handlers.resumeThumbnailGeneration()"
-      >
-        继续
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || !isThumbnailGenerationRunning"
-        @click="handlers.stopThumbnailGeneration()"
-      >
-        停止
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || isThumbnailGenerationRunning"
-        @click="handlers.rebuildThumbnailCache()"
-      >
-        重建缩略图缓存
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!thumbnailCacheEnabled || isThumbnailGenerationRunning"
-        @click="handlers.clearThumbnailCache()"
-      >
-        清空缩略图缓存
-      </button>
-    </div>
-
-    <div v-if="thumbnailProgressText" class="settings__progress-group">
-      <p class="settings__progress">{{ thumbnailProgressText }}</p>
-      <div
-        class="settings__progressbar"
-        role="progressbar"
-        :aria-valuenow="thumbnailProgressPercent"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <div class="settings__progressbar-fill" :style="{ width: `${thumbnailProgressPercent}%` }" />
-      </div>
-    </div>
-    <div v-if="thumbnailRecentErrors.length > 0" class="settings__scan-errors">
-      <p class="settings__scan-errors-title">缩略图最近错误</p>
-      <ul>
-        <li v-for="(entry, index) in thumbnailRecentErrors" :key="`thumb-${index}-${entry}`">{{ entry }}</li>
-      </ul>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isNaturalLanguageScanRunning"
-        @click="handlers.startNaturalLanguageScan()"
-      >
-        {{ isNaturalLanguageScanRunning ? '自然语言扫描中…' : '开始自然语言扫描' }}
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isNaturalLanguageScanRunning || isNaturalLanguageScanPaused"
-        @click="handlers.pauseNaturalLanguageScan()"
-      >
-        暂停
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isNaturalLanguageScanRunning || !isNaturalLanguageScanPaused"
-        @click="handlers.resumeNaturalLanguageScan()"
-      >
-        继续
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!isNaturalLanguageScanRunning"
-        @click="handlers.stopNaturalLanguageScan()"
-      >
-        停止
-      </button>
-    </div>
-    <p v-if="naturalLanguageScanProgressText" class="settings__progress">{{ naturalLanguageScanProgressText }}</p>
-    <div v-if="naturalLanguageScanRecentErrors.length > 0" class="settings__scan-errors">
-      <p class="settings__scan-errors-title">最近自然语言扫描错误</p>
-      <ul>
-        <li v-for="(entry, index) in naturalLanguageScanRecentErrors" :key="`nl-${index}-${entry}`">
-          {{ entry }}
-        </li>
-      </ul>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isAtmosphereGenerationRunning"
-        @click="handlers.startAtmosphereGeneration()"
-      >
-        开始计算氛围特征
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isAtmosphereGenerationRunning || isAtmosphereGenerationPaused"
-        @click="handlers.pauseAtmosphereGeneration()"
-      >
-        暂停
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isAtmosphereGenerationRunning || !isAtmosphereGenerationPaused"
-        @click="handlers.resumeAtmosphereGeneration()"
-      >
-        继续
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!isAtmosphereGenerationRunning"
-        @click="handlers.stopAtmosphereGeneration()"
-      >
-        停止
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isAtmosphereGenerationRunning"
-        @click="handlers.rebuildAtmosphereSignatureCache()"
-      >
-        重建氛围特征
-      </button>
-    </div>
-
-    <div v-if="atmosphereProgressText" class="settings__progress-group">
-      <p class="settings__progress">{{ atmosphereProgressText }}</p>
-      <div
-        class="settings__progressbar"
-        role="progressbar"
-        :aria-valuenow="atmosphereProgressPercent"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <div class="settings__progressbar-fill" :style="{ width: `${atmosphereProgressPercent}%` }" />
-      </div>
-    </div>
-    <div v-if="atmosphereRecentErrors.length > 0" class="settings__scan-errors">
-      <p class="settings__scan-errors-title">氛围特征最近错误</p>
-      <ul>
-        <li v-for="(entry, index) in atmosphereRecentErrors" :key="`atm-${index}-${entry}`">{{ entry }}</li>
-      </ul>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isColorSignatureGenerationRunning"
-        @click="handlers.startColorSignatureGeneration()"
-      >
-        开始计算配色特征
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isColorSignatureGenerationRunning || isColorSignatureGenerationPaused"
-        @click="handlers.pauseColorSignatureGeneration()"
-      >
-        暂停
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isColorSignatureGenerationRunning || !isColorSignatureGenerationPaused"
-        @click="handlers.resumeColorSignatureGeneration()"
-      >
-        继续
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!isColorSignatureGenerationRunning"
-        @click="handlers.stopColorSignatureGeneration()"
-      >
-        停止
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isColorSignatureGenerationRunning"
-        @click="handlers.rebuildColorSignatureCache()"
-      >
-        重建配色特征
-      </button>
-    </div>
-
-    <div v-if="colorSignatureProgressText" class="settings__progress-group">
-      <p class="settings__progress">{{ colorSignatureProgressText }}</p>
-      <div
-        class="settings__progressbar"
-        role="progressbar"
-        :aria-valuenow="colorSignatureProgressPercent"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <div class="settings__progressbar-fill" :style="{ width: `${colorSignatureProgressPercent}%` }" />
-      </div>
-    </div>
-    <div v-if="colorSignatureRecentErrors.length > 0" class="settings__scan-errors">
-      <p class="settings__scan-errors-title">配色特征最近错误</p>
-      <ul>
-        <li v-for="(entry, index) in colorSignatureRecentErrors" :key="`color-${index}-${entry}`">{{ entry }}</li>
-      </ul>
-    </div>
-
-    <div class="settings__thumbnail-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="isBackgroundScanRunning"
-        @click="handlers.startScanAllFolders()"
-      >
-        {{ isBackgroundScanRunning ? '扫描/标注中...' : '开始标注标签' }}
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isBackgroundScanRunning || isBackgroundScanPaused"
-        @click="handlers.pauseScanAllFolders()"
-      >
-        暂停
-      </button>
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="!isBackgroundScanRunning || !isBackgroundScanPaused"
-        @click="handlers.resumeScanAllFolders()"
-      >
-        继续
-      </button>
-      <button
-        class="danger-button"
-        type="button"
-        :disabled="!isBackgroundScanRunning"
-        @click="handlers.stopScanAllFolders()"
-      >
-        停止
-      </button>
-    </div>
-    <p v-if="scanProgressText" class="settings__progress">{{ scanProgressText }}</p>
-    <div v-if="scanRecentErrors.length > 0" class="settings__scan-errors">
-      <p class="settings__scan-errors-title">最近扫描错误</p>
-      <ul>
-        <li v-for="(entry, index) in scanRecentErrors" :key="`${index}-${entry}`">{{ entry }}</li>
-      </ul>
-    </div>
-
-    <section v-if="processingFailures.length > 0" class="settings__processing-failures">
-      <button
-        type="button"
-        class="settings__processing-failures-toggle"
-        :aria-expanded="processingFailuresExpanded"
-        @click="toggleProcessingFailures()"
-      >
-        <span>处理失败的图片（{{ groupedProcessingFailures.length }}）</span>
-        <span>{{ processingFailuresExpanded ? '收起' : '展开' }}</span>
-      </button>
-      <div v-if="processingFailuresExpanded" class="settings__processing-failures-list">
-        <article
-          v-for="group in visibleProcessingFailures"
-          :key="group.sourcePath"
-          class="settings__processing-failure"
+        <button
+          type="button"
+          class="settings-modal__close"
+          title="关闭设置"
+          aria-label="关闭设置"
+          @click="handlers.closeSettings?.()"
         >
-          <div class="settings__processing-failure-main">
-            <strong>{{ group.fileName }}</strong>
-            <span class="settings__processing-failure-path" :title="group.sourcePath">
-              {{ group.sourcePath }}
-            </span>
-            <div class="settings__processing-failure-reasons">
-              <span
-                v-for="failure in group.failures"
-                :key="failure.id"
-                class="settings__processing-failure-reason"
-              >
-                {{ processingFailureTaskLabel(failure.task) }}：{{ failure.reason }}
-                <button
-                  type="button"
-                  class="settings__processing-failure-retry"
-                  @click="handlers.retryProcessingFailure(failure.id)"
-                >
-                  重试
-                </button>
+          <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        </button>
+      </header>
+
+      <div class="settings-modal__body">
+        <nav class="settings-nav" aria-label="设置分类">
+          <template v-for="item in categories" :key="item.key">
+            <div v-if="item.key === 'about'" class="settings-nav__divider" aria-hidden="true" />
+            <button
+              type="button"
+              class="settings-nav__item"
+              :class="{ 'is-active': category === item.key }"
+              :aria-pressed="category === item.key"
+              @click="selectCategory(item.key)"
+            >
+              <span class="settings-nav__item-main">
+                <component
+                  :is="item.icon"
+                  theme="outline"
+                  :size="15"
+                  :stroke-width="3"
+                  :fill="['currentColor']"
+                  aria-hidden="true"
+                />
+                <span>{{ item.title }}</span>
               </span>
+              <span v-if="item.badge" class="settings-nav__badge">{{ item.badge }}</span>
+            </button>
+          </template>
+        </nav>
+
+        <div ref="scroller" class="settings-modal__content">
+          <!-- 1. 外观与交互 -->
+          <section v-show="category === 'interface'" class="settings-category" aria-label="外观与交互">
+            <div class="settings-category__head">
+              <h2>外观与交互</h2>
+              <p>调整窗口外观、侧栏固定行为与瀑布流操作手感</p>
             </div>
-          </div>
-          <div class="settings__processing-failure-actions">
-            <button
-              type="button"
-              class="secondary-button"
-              @click="handlers.copyProcessingFailurePath(group.sourcePath)"
-            >
-              复制路径
-            </button>
-            <button
-              type="button"
-              class="secondary-button"
-              @click="handlers.revealProcessingFailurePath(group.sourcePath)"
-            >
-              定位
-            </button>
-          </div>
-        </article>
-        <button
-          v-if="visibleProcessingFailures.length < groupedProcessingFailures.length"
-          type="button"
-          class="secondary-button"
-          @click="showMoreProcessingFailures()"
-        >
-          显示更多
-        </button>
+
+            <div class="settings-card settings-card--divided">
+              <div class="settings-switch-row">
+                <div class="settings-switch-row__copy">
+                  <span id="settings-theme-label" class="settings-switch-row__title">外观主题</span>
+                  <p class="settings-switch-row__desc">切换软件浅色与深色皮肤</p>
+                </div>
+                <div class="settings__segmented-control" role="group" aria-labelledby="settings-theme-label">
+                  <button
+                    type="button"
+                    :class="{ 'is-active': themeMode === 'light' }"
+                    :aria-pressed="themeMode === 'light'"
+                    @click="handlers.setThemeMode('light')"
+                  >
+                    浅色
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-active': themeMode === 'dark' }"
+                    :aria-pressed="themeMode === 'dark'"
+                    @click="handlers.setThemeMode('dark')"
+                  >
+                    深色
+                  </button>
+                </div>
+              </div>
+
+              <SettingsSwitch
+                label="左侧栏常开"
+                description="固定显示图库与文件夹导航，无需鼠标贴边唤出"
+                :checked="sidebarPinned"
+                @change="handlers.setSidebarPinned"
+              />
+
+              <SettingsSwitch
+                label="窗口模式下自动隐藏标题行"
+                description="获得更大的纯看图视野，鼠标移到顶部自动显示"
+                :checked="autoHideTitlebarInWindowMode"
+                @change="handlers.setAutoHideTitlebarInWindowMode"
+              />
+            </div>
+
+            <div class="settings-card settings-card--divided">
+              <SettingsSwitch
+                label="开启预览参考板时自动固定右侧栏"
+                description="方便一边看图库一边把参考图直接拖进预览区"
+                :checked="autoFixRightSidebarOnPreview"
+                @change="handlers.setAutoFixRightSidebarOnPreview"
+              />
+
+              <SettingsSwitch
+                label="显示可拖动滚动条"
+                description="大库浏览时快速拖动定位位置"
+                :checked="showGalleryScrollbar"
+                @change="handlers.setShowGalleryScrollbar"
+              />
+
+              <div v-if="showGalleryScrollbar" class="settings-switch-row">
+                <div class="settings-switch-row__copy">
+                  <span id="gallery-scrollbar-sidebar-label" class="settings-switch-row__title">瀑布流右侧栏</span>
+                  <p class="settings-switch-row__desc">启用拖动滚动条时是否保留右侧栏</p>
+                </div>
+                <div class="settings__segmented-control" role="group" aria-labelledby="gallery-scrollbar-sidebar-label">
+                  <button
+                    type="button"
+                    :class="{ 'is-active': galleryScrollbarSidebarMode === 'hidden' }"
+                    :aria-pressed="galleryScrollbarSidebarMode === 'hidden'"
+                    @click="handlers.setGalleryScrollbarSidebarMode('hidden')"
+                  >
+                    隐藏
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-active': galleryScrollbarSidebarMode === 'fixed' }"
+                    :aria-pressed="galleryScrollbarSidebarMode === 'fixed'"
+                    @click="handlers.setGalleryScrollbarSidebarMode('fixed')"
+                  >
+                    固定
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-switch-row">
+                <div class="settings-switch-row__copy">
+                  <span id="folder-image-drop-mode-label" class="settings-switch-row__title">拖动图片到文件夹时</span>
+                  <p class="settings-switch-row__desc">决定拖入其他软件文件夹时默认保留原处还是移走</p>
+                </div>
+                <div class="settings__segmented-control" role="group" aria-labelledby="folder-image-drop-mode-label">
+                  <button
+                    type="button"
+                    :class="{ 'is-active': folderImageDropMode === 'copy' }"
+                    :aria-pressed="folderImageDropMode === 'copy'"
+                    @click="handlers.requestFolderImageDropMode('copy')"
+                  >
+                    复制
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-active': folderImageDropMode === 'move' }"
+                    :aria-pressed="folderImageDropMode === 'move'"
+                    @click="handlers.requestFolderImageDropMode('move')"
+                  >
+                    移动
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. 图库与数据 -->
+          <section v-show="category === 'library'" class="settings-category" aria-label="图库与数据">
+            <div class="settings-category__head">
+              <h2>图库与数据</h2>
+              <p>管理原图扫描目录、数据库存放位置与迁移备份</p>
+            </div>
+
+            <div class="settings-card settings-card--padded">
+              <div class="settings-card__title">图库文件夹 · 原图位置</div>
+              <form class="folder-form" @submit.prevent>
+                <input
+                  :value="folderPathInput"
+                  class="folder-input"
+                  type="text"
+                  placeholder="例如 C:\Users\ASUS\Pictures\Reference"
+                  autocomplete="off"
+                  @input="handlers.setFolderPathInput(($event.target as HTMLInputElement).value)"
+                />
+                <button
+                  class="primary-button"
+                  type="button"
+                  :disabled="isPickingFolder || isAddingFolder"
+                  @click="handlers.pickFolder()"
+                >
+                  选择并添加图库文件夹
+                </button>
+              </form>
+
+              <div v-if="folders.length > 0" class="folder-list">
+                <div v-for="folder in folders" :key="folder.path" class="folder-row">
+                  <span>{{ folder.path }}</span>
+                  <button
+                    class="danger-button"
+                    type="button"
+                    :disabled="isLoading"
+                    @click="handlers.removeFolder(folder.path)"
+                  >
+                    移除索引
+                  </button>
+                </div>
+              </div>
+              <div v-else class="empty-panel">还没有图库文件夹。</div>
+            </div>
+
+            <div class="settings-card settings-card--padded">
+              <div class="settings-card__title">数据目录（应用数据库和缓存）</div>
+              <span class="settings__data-directory-path">{{ dataDirectoryPath || '读取中…' }}</span>
+              <div class="settings__thumbnail-actions">
+                <button
+                  class="secondary-button"
+                  type="button"
+                  :disabled="!dataDirectoryPath"
+                  @click="handlers.openDataDirectory()"
+                >
+                  打开数据目录
+                </button>
+                <button
+                  class="secondary-button"
+                  type="button"
+                  :disabled="!dataDirectoryPath || isSelectingDataDirectory"
+                  @click="handlers.selectDataDirectory()"
+                >
+                  {{ isSelectingDataDirectory ? '正在选择…' : '选择数据目录' }}
+                </button>
+              </div>
+              <div v-if="nextDataDirectoryPath" class="settings__data-directory-main" role="status">
+                <span class="settings__data-directory-restart">下次启动使用 · 请重启 illuTag</span>
+                <span class="settings__data-directory-path">{{ nextDataDirectoryPath }}</span>
+              </div>
+              <p v-if="dataDirectorySelectionNotice" class="settings__progress" role="status">
+                {{ dataDirectorySelectionNotice }}
+              </p>
+              <p v-if="dataDirectorySelectionError" class="error" role="alert">{{ dataDirectorySelectionError }}</p>
+              <p v-if="dataDirectoryWarning" class="settings__data-directory-warning">{{ dataDirectoryWarning }}</p>
+              <p v-if="legacyDataDirectoryPath" class="settings__data-directory-warning">
+                检测到旧版 AppData 数据：{{ legacyDataDirectoryPath }}。可通过「选择数据目录」打开。
+              </p>
+            </div>
+
+            <div class="settings-card settings-card--padded settings-card--inline">
+              <div>
+                <div class="settings-card__title">备份与导出</div>
+                <p class="settings-card__subtitle">换机迁移配置索引，或导出为普通系统文件夹</p>
+              </div>
+              <div class="settings__export-actions">
+                <button class="secondary-button" type="button" @click="openExportDialog('migration')">数据迁移备份</button>
+                <button class="secondary-button" type="button" @click="openExportDialog('organized')">整理结果导出</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. 扫描与 AI -->
+          <section v-show="category === 'scan'" class="settings-category" aria-label="扫描与 AI">
+            <div class="settings-category__head">
+              <h2>扫描与 AI</h2>
+              <p>推荐先按需配置推理设备，再直接点击“一键标注”或分项执行索引任务</p>
+            </div>
+
+            <div class="settings-card settings-card--divided">
+              <div class="settings-switch-row">
+                <div class="settings-switch-row__copy">
+                  <span id="inference-device-label" class="settings-switch-row__title">AI 推理设备</span>
+                  <p class="settings-switch-row__desc">WD 自动打标与自然语言搜图共用 GPU 运行时</p>
+                </div>
+                <div class="settings__segmented-control" role="group" aria-labelledby="inference-device-label">
+                  <button
+                    type="button"
+                    :class="{ 'is-active': inferenceDevice === 'cpu' }"
+                    :aria-pressed="inferenceDevice === 'cpu'"
+                    :disabled="gpuRuntimeBusy"
+                    @click="handlers.useCpuInference()"
+                  >
+                    CPU
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-active': inferenceDevice === 'cuda' }"
+                    :aria-pressed="inferenceDevice === 'cuda'"
+                    :disabled="gpuRuntimeBusy"
+                    @click="handlers.detectGpuRuntime()"
+                  >
+                    GPU
+                  </button>
+                </div>
+              </div>
+
+              <div
+                v-if="
+                  gpuRuntimeStatus?.message ||
+                  gpuRuntimeStatus?.source ||
+                  gpuRuntimeError ||
+                  wdActualDevice ||
+                  clipImageDeviceStatus?.actualDevice
+                "
+                class="settings-gpu-status"
+              >
+                <p v-if="gpuRuntimeStatus?.source" class="settings__progress" :title="gpuRuntimeStatus.python ?? undefined">
+                  GPU 来源：{{ gpuRuntimeStatus.source }}
+                </p>
+                <p v-if="gpuRuntimeStatus?.message" class="settings__progress" role="status">
+                  {{ gpuRuntimeStatus.message }}
+                </p>
+                <p v-if="gpuRuntimeError" class="settings__progress" role="alert">{{ gpuRuntimeError }}</p>
+                <p v-if="wdActualDevice" class="settings__progress" role="status">
+                  WD 打标实际设备：{{ wdActualDevice === 'cuda' ? 'GPU' : 'CPU' }}
+                  <span v-if="wdRequestedDevice !== wdActualDevice && wdFallbackReason">（{{ wdFallbackReason }}）</span>
+                </p>
+                <p v-if="clipImageDeviceStatus?.actualDevice" class="settings__progress" role="status">
+                  {{ formatClipImageDevice(clipImageDeviceStatus) }}
+                </p>
+                <template v-if="gpuRuntimeStatus?.kind === 'download'">
+                  <p class="settings__progress">
+                    预计下载 {{ formatGpuBytes(gpuRuntimeStatus.downloadBytes) }}，
+                    建议预留 {{ formatGpuBytes(gpuRuntimeStatus.diskBytes) }} 磁盘空间。
+                  </p>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      :disabled="gpuRuntimeBusy"
+                      @click="handlers.installGpuRuntime()"
+                    >
+                      下载并启用
+                    </button>
+                  </div>
+                </template>
+                <template v-if="gpuRuntimeInstalling">
+                  <progress
+                    v-if="gpuRuntimeStatus && gpuRuntimeStatus.downloadBytes > 0"
+                    class="gpu-download-progress"
+                    aria-label="GPU 依赖下载进度"
+                    :value="gpuRuntimeStatus.downloadedBytes"
+                    :max="gpuRuntimeStatus.downloadBytes"
+                  />
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      :disabled="gpuRuntimeCancelling"
+                      @click="handlers.cancelGpuRuntime()"
+                    >
+                      {{ gpuRuntimeCancelling ? '正在取消…' : '取消安装' }}
+                    </button>
+                  </div>
+                </template>
+                <div
+                  v-if="!gpuRuntimeBusy && ['error', 'cancelled'].includes(gpuRuntimeStatus?.kind ?? '')"
+                  class="settings__thumbnail-actions"
+                >
+                  <button class="secondary-button" type="button" @click="handlers.detectGpuRuntime()">重试</button>
+                </div>
+              </div>
+
+              <SettingsSwitch
+                label="启动时自动扫描"
+                description="打开软件时自动检查图库文件夹的新增图片"
+                :checked="autoScanOnStartup"
+                @change="handlers.setAutoScanOnStartup"
+              />
+
+              <SettingsSwitch
+                label="启用缩略图缓存"
+                description="显著提升瀑布流滑动流畅度"
+                :checked="thumbnailCacheEnabled"
+                @change="handlers.setThumbnailCacheEnabled"
+              />
+            </div>
+
+            <!-- 一键标注高亮卡片 -->
+            <div class="settings-card settings-card--highlight">
+              <div>
+                <div class="settings-card__title">一键标注</div>
+                <p class="settings-card__subtitle">按顺序自动完成缩略图、自然语言、氛围、配色与标签标注</p>
+              </div>
+              <button
+                class="primary-button settings-one-click-btn"
+                type="button"
+                :disabled="isOneClickScanRunning"
+                @click="handlers.runOneClickScan()"
+              >
+                {{ isOneClickScanRunning ? '一键标注中…' : '一键标注' }}
+              </button>
+            </div>
+
+            <!-- 5 项索引任务紧凑列表 -->
+            <div class="settings-card settings-card--divided">
+              <!-- 任务 1：缩略图缓存 -->
+              <div class="settings-task-row">
+                <div class="settings-task-row__main">
+                  <div>
+                    <div class="settings-card__title">缩略图缓存</div>
+                    <p class="settings-card__subtitle">预生成瀑布流展示用的轻量缩略图</p>
+                  </div>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      v-if="!isThumbnailGenerationRunning"
+                      class="secondary-button"
+                      type="button"
+                      :disabled="!thumbnailCacheEnabled"
+                      @click="handlers.startThumbnailGeneration()"
+                    >
+                      开始生成
+                    </button>
+                    <template v-else>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!thumbnailCacheEnabled || isThumbnailGenerationPaused"
+                        @click="handlers.pauseThumbnailGeneration()"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!thumbnailCacheEnabled || !isThumbnailGenerationPaused"
+                        @click="handlers.resumeThumbnailGeneration()"
+                      >
+                        继续
+                      </button>
+                      <button
+                        class="danger-button"
+                        type="button"
+                        :disabled="!thumbnailCacheEnabled"
+                        @click="handlers.stopThumbnailGeneration()"
+                      >
+                        停止
+                      </button>
+                    </template>
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      :disabled="!thumbnailCacheEnabled || isThumbnailGenerationRunning"
+                      @click="handlers.rebuildThumbnailCache()"
+                    >
+                      重建
+                    </button>
+                    <button
+                      class="danger-button"
+                      type="button"
+                      :disabled="!thumbnailCacheEnabled || isThumbnailGenerationRunning"
+                      @click="handlers.clearThumbnailCache()"
+                    >
+                      清空
+                    </button>
+                  </div>
+                </div>
+                <div v-if="thumbnailProgressText" class="settings__progress-group">
+                  <p class="settings__progress">{{ thumbnailProgressText }}</p>
+                  <div
+                    class="settings__progressbar"
+                    role="progressbar"
+                    :aria-valuenow="thumbnailProgressPercent"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div class="settings__progressbar-fill" :style="{ width: `${thumbnailProgressPercent}%` }" />
+                  </div>
+                </div>
+                <div v-if="thumbnailRecentErrors.length > 0" class="settings__scan-errors">
+                  <p class="settings__scan-errors-title">缩略图最近错误</p>
+                  <ul>
+                    <li v-for="(entry, index) in thumbnailRecentErrors" :key="`thumb-${index}-${entry}`">
+                      {{ entry }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 任务 2：WD 自动标签 -->
+              <div class="settings-task-row">
+                <div class="settings-task-row__main">
+                  <div>
+                    <div class="settings-card__title">WD 自动标签</div>
+                    <p class="settings-card__subtitle">识别角色与通用 Danbooru 标签</p>
+                  </div>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      v-if="!isBackgroundScanRunning"
+                      class="secondary-button"
+                      type="button"
+                      @click="handlers.startScanAllFolders()"
+                    >
+                      开始标注
+                    </button>
+                    <template v-else>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="isBackgroundScanPaused"
+                        @click="handlers.pauseScanAllFolders()"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!isBackgroundScanPaused"
+                        @click="handlers.resumeScanAllFolders()"
+                      >
+                        继续
+                      </button>
+                      <button class="danger-button" type="button" @click="handlers.stopScanAllFolders()">停止</button>
+                    </template>
+                  </div>
+                </div>
+                <p v-if="scanProgressText" class="settings__progress">{{ scanProgressText }}</p>
+                <div v-if="scanRecentErrors.length > 0" class="settings__scan-errors">
+                  <p class="settings__scan-errors-title">最近扫描错误</p>
+                  <ul>
+                    <li v-for="(entry, index) in scanRecentErrors" :key="`${index}-${entry}`">{{ entry }}</li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 任务 3：自然语言与以图搜图 -->
+              <div class="settings-task-row">
+                <div class="settings-task-row__main">
+                  <div>
+                    <div class="settings-card__title">自然语言与以图搜图（Chinese-CLIP）</div>
+                    <p class="settings-card__subtitle">为语义搜索与以图搜图建立本地图像向量</p>
+                  </div>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      v-if="!isNaturalLanguageScanRunning"
+                      class="secondary-button"
+                      type="button"
+                      @click="handlers.startNaturalLanguageScan()"
+                    >
+                      开始扫描
+                    </button>
+                    <template v-else>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="isNaturalLanguageScanPaused"
+                        @click="handlers.pauseNaturalLanguageScan()"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!isNaturalLanguageScanPaused"
+                        @click="handlers.resumeNaturalLanguageScan()"
+                      >
+                        继续
+                      </button>
+                      <button class="danger-button" type="button" @click="handlers.stopNaturalLanguageScan()">停止</button>
+                    </template>
+                  </div>
+                </div>
+                <p v-if="naturalLanguageScanProgressText" class="settings__progress">
+                  {{ naturalLanguageScanProgressText }}
+                </p>
+                <div v-if="naturalLanguageScanRecentErrors.length > 0" class="settings__scan-errors">
+                  <p class="settings__scan-errors-title">最近自然语言扫描错误</p>
+                  <ul>
+                    <li v-for="(entry, index) in naturalLanguageScanRecentErrors" :key="`nl-${index}-${entry}`">
+                      {{ entry }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 任务 4：氛围特征 -->
+              <div class="settings-task-row">
+                <div class="settings-task-row__main">
+                  <div>
+                    <div class="settings-card__title">氛围特征</div>
+                    <p class="settings-card__subtitle">用于按光影对比与画面氛围搜相似图</p>
+                  </div>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      v-if="!isAtmosphereGenerationRunning"
+                      class="secondary-button"
+                      type="button"
+                      @click="handlers.startAtmosphereGeneration()"
+                    >
+                      开始计算
+                    </button>
+                    <template v-else>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="isAtmosphereGenerationPaused"
+                        @click="handlers.pauseAtmosphereGeneration()"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!isAtmosphereGenerationPaused"
+                        @click="handlers.resumeAtmosphereGeneration()"
+                      >
+                        继续
+                      </button>
+                      <button class="danger-button" type="button" @click="handlers.stopAtmosphereGeneration()">停止</button>
+                    </template>
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      :disabled="isAtmosphereGenerationRunning"
+                      @click="handlers.rebuildAtmosphereSignatureCache()"
+                    >
+                      重建
+                    </button>
+                  </div>
+                </div>
+                <div v-if="atmosphereProgressText" class="settings__progress-group">
+                  <p class="settings__progress">{{ atmosphereProgressText }}</p>
+                  <div
+                    class="settings__progressbar"
+                    role="progressbar"
+                    :aria-valuenow="atmosphereProgressPercent"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div class="settings__progressbar-fill" :style="{ width: `${atmosphereProgressPercent}%` }" />
+                  </div>
+                </div>
+                <div v-if="atmosphereRecentErrors.length > 0" class="settings__scan-errors">
+                  <p class="settings__scan-errors-title">氛围特征最近错误</p>
+                  <ul>
+                    <li v-for="(entry, index) in atmosphereRecentErrors" :key="`atm-${index}-${entry}`">
+                      {{ entry }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 任务 5：配色特征 -->
+              <div class="settings-task-row">
+                <div class="settings-task-row__main">
+                  <div>
+                    <div class="settings-card__title">配色特征</div>
+                    <p class="settings-card__subtitle">用于按主色调与配色组合搜相似图</p>
+                  </div>
+                  <div class="settings__thumbnail-actions">
+                    <button
+                      v-if="!isColorSignatureGenerationRunning"
+                      class="secondary-button"
+                      type="button"
+                      @click="handlers.startColorSignatureGeneration()"
+                    >
+                      开始计算
+                    </button>
+                    <template v-else>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="isColorSignatureGenerationPaused"
+                        @click="handlers.pauseColorSignatureGeneration()"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        :disabled="!isColorSignatureGenerationPaused"
+                        @click="handlers.resumeColorSignatureGeneration()"
+                      >
+                        继续
+                      </button>
+                      <button class="danger-button" type="button" @click="handlers.stopColorSignatureGeneration()">
+                        停止
+                      </button>
+                    </template>
+                    <button
+                      class="secondary-button"
+                      type="button"
+                      :disabled="isColorSignatureGenerationRunning"
+                      @click="handlers.rebuildColorSignatureCache()"
+                    >
+                      重建
+                    </button>
+                  </div>
+                </div>
+                <div v-if="colorSignatureProgressText" class="settings__progress-group">
+                  <p class="settings__progress">{{ colorSignatureProgressText }}</p>
+                  <div
+                    class="settings__progressbar"
+                    role="progressbar"
+                    :aria-valuenow="colorSignatureProgressPercent"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div class="settings__progressbar-fill" :style="{ width: `${colorSignatureProgressPercent}%` }" />
+                  </div>
+                </div>
+                <div v-if="colorSignatureRecentErrors.length > 0" class="settings__scan-errors">
+                  <p class="settings__scan-errors-title">配色特征最近错误</p>
+                  <ul>
+                    <li v-for="(entry, index) in colorSignatureRecentErrors" :key="`color-${index}-${entry}`">
+                      {{ entry }}
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- 处理失败的图片 -->
+            <section v-if="processingFailures.length > 0" class="settings__processing-failures">
+              <button
+                type="button"
+                class="settings__processing-failures-toggle"
+                :aria-expanded="processingFailuresExpanded"
+                @click="toggleProcessingFailures()"
+              >
+                <span>处理失败的图片（{{ groupedProcessingFailures.length }}）</span>
+                <span>{{ processingFailuresExpanded ? '收起' : '展开' }}</span>
+              </button>
+              <div v-if="processingFailuresExpanded" class="settings__processing-failures-list">
+                <article
+                  v-for="group in visibleProcessingFailures"
+                  :key="group.sourcePath"
+                  class="settings__processing-failure"
+                >
+                  <div class="settings__processing-failure-main">
+                    <strong>{{ group.fileName }}</strong>
+                    <span class="settings__processing-failure-path" :title="group.sourcePath">
+                      {{ group.sourcePath }}
+                    </span>
+                    <div class="settings__processing-failure-reasons">
+                      <span
+                        v-for="failure in group.failures"
+                        :key="failure.id"
+                        class="settings__processing-failure-reason"
+                      >
+                        {{ processingFailureTaskLabel(failure.task) }}：{{ failure.reason }}
+                        <button
+                          type="button"
+                          class="settings__processing-failure-retry"
+                          @click="handlers.retryProcessingFailure(failure.id)"
+                        >
+                          重试
+                        </button>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="settings__processing-failure-actions">
+                    <button
+                      type="button"
+                      class="secondary-button"
+                      @click="handlers.copyProcessingFailurePath(group.sourcePath)"
+                    >
+                      复制路径
+                    </button>
+                    <button
+                      type="button"
+                      class="secondary-button"
+                      @click="handlers.revealProcessingFailurePath(group.sourcePath)"
+                    >
+                      定位
+                    </button>
+                  </div>
+                </article>
+                <button
+                  v-if="visibleProcessingFailures.length < groupedProcessingFailures.length"
+                  type="button"
+                  class="secondary-button"
+                  @click="showMoreProcessingFailures()"
+                >
+                  显示更多
+                </button>
+              </div>
+            </section>
+          </section>
+
+          <!-- 4. 画师识别 -->
+          <section v-show="category === 'artists'" class="settings-category" aria-label="画师识别">
+            <div class="settings-category__head">
+              <h2>画师识别</h2>
+              <p>从本地文件名自动解析 X（Twitter）画师 ID，纯本地运行，不联网抓取</p>
+            </div>
+            <ArtistSettings
+              :config="artistConfig"
+              @saved="handlers.onArtistSettingsSaved?.($event)"
+              @applied="handlers.onArtistRecognitionApplied?.()"
+            />
+          </section>
+
+          <!-- 5. 关于与更新 -->
+          <section v-show="category === 'about'" class="settings-category" aria-label="关于与更新">
+            <div class="settings-category__head">
+              <h2>关于与更新</h2>
+              <p>illuTag — 面向创作者的本地参考图整理与 AI 搜图工具</p>
+            </div>
+
+            <div class="settings-card settings-card--padded settings-card--inline">
+              <div>
+                <div class="settings-card__title">当前版本 v{{ appVersion }}</div>
+                <p class="settings-card__subtitle">{{ updateStatusText || '点击检查 GitHub Releases 最新版本' }}</p>
+              </div>
+              <div class="settings__export-actions">
+                <button
+                  class="secondary-button"
+                  type="button"
+                  :disabled="updateChecking"
+                  @click="handlers.checkForUpdates()"
+                >
+                  {{ updateChecking ? '检查中…' : '检查更新' }}
+                </button>
+                <button
+                  v-if="updateAvailable"
+                  class="primary-button"
+                  type="button"
+                  @click="handlers.openLatestRelease()"
+                >
+                  打开 GitHub
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <p v-if="errorText" class="error">{{ errorText }}</p>
+        </div>
       </div>
     </section>
 
-    <div class="settings__export-actions">
-      <button
-        class="secondary-button"
-        type="button"
-        :disabled="updateChecking"
-        @click="handlers.checkForUpdates()"
-      >
-        {{ updateChecking ? '检查中…' : '检查更新' }}
-      </button>
-      <button
-        v-if="updateAvailable"
-        class="primary-button"
-        type="button"
-        @click="handlers.openLatestRelease()"
-      >
-        打开 GitHub
-      </button>
-      <span class="settings__update-status">
-        {{ updateStatusText || `当前版本 ${appVersion}` }}
-      </span>
-    </div>
-
-    <section class="settings-data-group" aria-labelledby="settings-data-directory-heading">
-      <h3 id="settings-data-directory-heading">数据目录</h3>
-      <div class="settings__data-directory">
-        <div class="settings__data-directory-main">
-          <span class="settings__data-directory-label">当前使用 · 应用数据库和缓存</span>
-          <span class="settings__data-directory-path">{{ dataDirectoryPath || '读取中…' }}</span>
-        </div>
-        <div class="settings__thumbnail-actions">
-          <button class="secondary-button" type="button" :disabled="!dataDirectoryPath" @click="handlers.openDataDirectory()">
-            打开数据目录
-          </button>
-          <button class="secondary-button" type="button" :disabled="!dataDirectoryPath || isSelectingDataDirectory"
-            @click="handlers.selectDataDirectory()">
-            {{ isSelectingDataDirectory ? '正在选择…' : '选择数据目录' }}
-          </button>
-        </div>
-        <div v-if="nextDataDirectoryPath" class="settings__data-directory-main" role="status">
-          <span class="settings__data-directory-restart">下次启动使用 · 请重启 illuTag</span>
-          <span class="settings__data-directory-path">{{ nextDataDirectoryPath }}</span>
-        </div>
-        <p v-if="dataDirectorySelectionNotice" class="settings__progress" role="status">{{ dataDirectorySelectionNotice }}</p>
-        <p v-if="dataDirectorySelectionError" class="error" role="alert">{{ dataDirectorySelectionError }}</p>
-        <p v-if="dataDirectoryWarning" class="settings__data-directory-warning">{{ dataDirectoryWarning }}</p>
-        <p v-if="legacyDataDirectoryPath" class="settings__data-directory-warning">
-          检测到旧版 AppData 数据：{{ legacyDataDirectoryPath }}。可通过「选择数据目录」打开。
-        </p>
-      </div>
-    </section>
-
-    <section class="settings-data-group" aria-labelledby="settings-data-export-heading">
-      <h3 id="settings-data-export-heading">备份与导出</h3>
-      <div class="settings__export-actions">
-        <button class="secondary-button" type="button" @click="openExportDialog('migration')">数据迁移备份</button>
-        <button class="secondary-button" type="button" @click="openExportDialog('organized')">整理结果导出</button>
-      </div>
-    </section>
-
-    <section class="settings-data-group" aria-labelledby="settings-source-folders-heading">
-      <h3 id="settings-source-folders-heading">图库文件夹 · 原图位置</h3>
-      <form class="folder-form" @submit.prevent>
-        <input
-          :value="folderPathInput"
-          class="folder-input"
-          type="text"
-          placeholder="例如 C:\Users\ASUS\Pictures\Reference"
-          autocomplete="off"
-          @input="handlers.setFolderPathInput(($event.target as HTMLInputElement).value)"
-        />
-        <button class="primary-button" type="button" :disabled="isPickingFolder || isAddingFolder" @click="handlers.pickFolder()">
-          选择并添加图库文件夹
-        </button>
-      </form>
-
-      <div v-if="folders.length > 0" class="folder-list">
-        <div v-for="folder in folders" :key="folder.path" class="folder-row">
-          <span>{{ folder.path }}</span>
-          <button
-            class="danger-button"
-            type="button"
-            :disabled="isLoading"
-            @click="handlers.removeFolder(folder.path)"
-          >
-            移除索引
-          </button>
-        </div>
-      </div>
-      <div v-else class="empty-panel">还没有图库文件夹。</div>
-    </section>
-
-    <p v-if="errorText" class="error">{{ errorText }}</p>
     <div v-if="exportDialogMode" class="settings-export-dialog-layer" @click="closeExportDialog()">
       <article class="settings-export-dialog" @click.stop>
         <header class="settings-export-dialog__header">
@@ -916,7 +1197,7 @@ function organizedExportSelection() {
           <section class="settings-export-dialog__section">
             <h4>导出内容</h4>
             <p>
-              图库路径、图片索引、用户文件夹树、图片-文件夹关系、收藏/回收站状态、自定义标签、标签管理、文件夹规则、参考板和设置。
+              图库路径、图片索引、用户文件夹树、图片-文件夹关系、收藏/回收站状态、自定义标签、标签管理、文件夹规则、参考板、画师识别与设置。
             </p>
           </section>
           <section class="settings-export-dialog__section">
@@ -926,12 +1207,8 @@ function organizedExportSelection() {
             </p>
           </section>
           <div class="settings-export-dialog__actions">
-            <button class="secondary-button" type="button" @click="handlers.importMigrationBackup()">
-              导入备份
-            </button>
-            <button class="primary-button" type="button" @click="handlers.exportMigrationBackup()">
-              导出备份
-            </button>
+            <button class="secondary-button" type="button" @click="handlers.importMigrationBackup()">导入备份</button>
+            <button class="primary-button" type="button" @click="handlers.exportMigrationBackup()">导出备份</button>
           </div>
         </div>
 
@@ -944,7 +1221,9 @@ function organizedExportSelection() {
             <label><input v-model="organizedExportScope" type="radio" value="selected" /><span>指定文件夹</span></label>
           </div>
           <div v-if="organizedExportScope === 'selected'" class="settings-export-dialog__folder-picker">
-            <p class="settings-export-dialog__folder-picker-hint">选择父文件夹会包含其子文件夹；取消部分子文件夹后，父文件夹会显示半选状态。</p>
+            <p class="settings-export-dialog__folder-picker-hint">
+              选择父文件夹会包含其子文件夹；取消部分子文件夹后，父文件夹会显示半选状态。
+            </p>
             <label
               v-for="folder in orderedUserFolders"
               :key="`export-folder-${folder.id}`"
@@ -986,21 +1265,10 @@ function organizedExportSelection() {
         </div>
       </article>
     </div>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.settings-data-group {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  max-width: 920px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-}
-.settings-data-group:last-child { border-bottom: 0; }
-.settings-data-group h3 { margin: 0; font-size: 15px; }
-.settings-data-group .error { margin: 0; }
 .gpu-download-progress {
   width: min(260px, 100%);
 }

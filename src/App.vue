@@ -14,6 +14,8 @@ import LeftSidebar from './components/LeftSidebar.vue'
 import RightSidebar from './components/RightSidebar.vue'
 import ReferenceBoardView from './components/ReferenceBoardView.vue'
 import SettingsView from './components/SettingsView.vue'
+import ImageArtistDetails from './components/ImageArtistDetails.vue'
+import { artistName, type ArtistAccount, type ArtistConfig } from './types/artists'
 import SlideshowOverlay from './components/SlideshowOverlay.vue'
 import { useAppSettings, type FolderImageDropMode } from './composables/useAppSettings'
 import { useBackgroundScan } from './composables/useBackgroundScan'
@@ -182,6 +184,11 @@ const galleryPageSize = 5000
 const isGalleryPageLoading = ref(false)
 const galleryCurrentQueryTotalCount = ref(0)
 const largeLibrarySearchResultIds = ref<string[] | null>(null)
+const artistConfig = ref<ArtistConfig | null>(null)
+const activeArtist = ref<ArtistAccount | null>(null)
+const galleryUsesPages = computed(() => Boolean(activeArtist.value || library.value.largeLibraryMode))
+let galleryPageRequest = 0
+let artistPageImages: LibraryStore['images'] | null = null
 const updateChecking = ref(false)
 const updateLatestVersion = ref('')
 const updateReleaseUrl = ref('')
@@ -241,11 +248,12 @@ const lastPointerPosition = ref<{ x: number; y: number; at: number } | null>(nul
 const pendingWorkspaceRestore = ref<LastWorkspaceState | null>(initialWorkspaceState)
 const pendingReferenceBoardMemoryRestore = ref<ReferenceBoardMemoryState | null>(initialReferenceBoardMemoryState)
 const workspaceRestoreApplied = ref(false)
-const isSettingsView = computed(() => viewMode.value === 'settings')
-watch(isSettingsView, (isOpen) => {
+const settingsOpen = ref(false)
+const isSettingsView = computed(() => settingsOpen.value)
+watch(settingsOpen, (isOpen) => {
   if (!isOpen) folderImageMoveConfirmOpen.value = false
 })
-const sidebarPinnedEffective = computed(() => isSettingsView.value || sidebarPinned.value)
+const sidebarPinnedEffective = computed(() => sidebarPinned.value)
 const gallerySidebarsDisabled = computed(
   () => viewMode.value === 'gallery' && (galleryBrowseMode.value === 'sidebar-disabled' || slideshowOpen.value),
 )
@@ -278,7 +286,9 @@ const isTitlebarPinned = computed(() => {
   }
   return autoHideTitlebarInWindowMode.value ? isTitlebarHovered.value : true
 })
-const galleryScopeTransitionKey = computed(() => `gallery:${galleryScrollScopeKeyOf(activeUserFolderId.value)}`)
+const galleryScopeTransitionKey = computed(() =>
+  activeArtist.value ? `gallery:artist:${activeArtist.value.id}` : `gallery:${galleryScrollScopeKeyOf(activeUserFolderId.value)}`,
+)
 const workspaceTransitionKey = computed(() =>
   viewMode.value === 'gallery' ? galleryScopeTransitionKey.value : viewMode.value,
 )
@@ -741,7 +751,10 @@ const {
 } = useGallerySearch<LibraryStore>({
   getInferenceDevice: () => inferenceDevice.value,
   library,
-  folderScopedImages,
+  folderScopedImages: computed(() => {
+    const images = library.value.images
+    return activeArtist.value ? (artistPageImages === images ? images : []) : folderScopedImages.value
+  }),
   activeUserFolderId,
   randomGalleryVisitSerial,
   lastImageDragEndedAt,
@@ -754,7 +767,7 @@ const {
   onSearchResultImageIds: applyLargeLibrarySearchResultImageIds,
   onBeforeRunSearch() {
     scrollGalleryToTop(galleryScrollScopeKeyOf(activeUserFolderId.value))
-    if (library.value.largeLibraryMode && library.value.images.length > galleryPageSize) {
+    if (galleryUsesPages.value && library.value.images.length > galleryPageSize) {
       void resetGalleryImagePage()
     }
   },
@@ -768,20 +781,26 @@ const {
   },
 })
 
-const galleryLoadedImageCount = computed(() => library.value.images.length)
+const galleryLoadedImageCount = computed(() =>
+  activeArtist.value && artistPageImages !== library.value.images ? 0 : library.value.images.length,
+)
 const galleryTotalImageCount = computed(() => {
-  if (!library.value.largeLibraryMode) return visibleImages.value.length
+  if (!galleryUsesPages.value) return visibleImages.value.length
   if (largeLibrarySearchResultIds.value) return largeLibrarySearchResultIds.value.length
+  if (activeArtist.value) return galleryCurrentQueryTotalCount.value
   return galleryCurrentQueryTotalCount.value || library.value.totalImageCount || library.value.images.length
 })
 const canLoadMoreGalleryImages = computed(
   () =>
-    library.value.largeLibraryMode &&
+    galleryUsesPages.value &&
     !isGalleryPageLoading.value &&
-    library.value.images.length < galleryTotalImageCount.value,
+    galleryLoadedImageCount.value < galleryTotalImageCount.value,
 )
 
 function currentGalleryPageQuery() {
+  if (activeArtist.value) {
+    return { scope: `artist:${activeArtist.value.id}`, folderId: null, unclassifiedOnlyParentFolderId: null }
+  }
   const scope = activeUserFolderId.value
   const unclassifiedOnlyParentFolderIdForQuery =
     typeof scope === 'number' && unclassifiedOnlyParentFolderId.value === scope ? scope : null
@@ -793,7 +812,7 @@ function currentGalleryPageQuery() {
 }
 
 async function getGallerySearchScopeCandidateImageIds() {
-  if (!library.value.largeLibraryMode) return null
+  if (!galleryUsesPages.value) return null
   try {
     const { invoke } = await import('@tauri-apps/api/core')
     return await invoke<string[]>('list_gallery_image_ids_for_scope_command', currentGalleryPageQuery())
@@ -818,7 +837,9 @@ function hasAnyActiveSearch() {
 }
 
 async function loadGalleryImagePage(offset: number, mode: 'replace' | 'append') {
-  if (!library.value.largeLibraryMode || isGalleryPageLoading.value) return
+  if (!galleryUsesPages.value || (mode === 'append' && isGalleryPageLoading.value)) return
+  const request = ++galleryPageRequest
+  const query = currentGalleryPageQuery()
   isGalleryPageLoading.value = true
   try {
     const { invoke } = await import('@tauri-apps/api/core')
@@ -833,10 +854,11 @@ async function loadGalleryImagePage(offset: number, mode: 'replace' | 'append') 
           limit: galleryPageSize,
         })
       : await invoke<GalleryImagePage>('list_gallery_images_page_command', {
-          ...currentGalleryPageQuery(),
+          ...query,
           offset,
           limit: galleryPageSize,
         })
+    if (request !== galleryPageRequest || query.scope !== currentGalleryPageQuery().scope) return
     const totalImageCount = searchResultIds ? searchResultIds.length : page.totalImageCount
     galleryCurrentQueryTotalCount.value = totalImageCount
     const existingById = new Map(library.value.images.map((image) => [image.id, image]))
@@ -851,18 +873,19 @@ async function loadGalleryImagePage(offset: number, mode: 'replace' | 'append') 
       imageOffset: 0,
       imageLimit: Math.max(images.length, page.limit),
     }
+    if (activeArtist.value) artistPageImages = library.value.images
     if (mode === 'replace') {
       scrollGalleryToTop()
     }
   } catch (error) {
-    errorText.value = formatError(error)
+    if (request === galleryPageRequest) errorText.value = formatError(error)
   } finally {
-    isGalleryPageLoading.value = false
+    if (request === galleryPageRequest) isGalleryPageLoading.value = false
   }
 }
 
 async function loadMoreGalleryImages() {
-  await loadGalleryImagePage(library.value.images.length, 'append')
+  await loadGalleryImagePage(galleryLoadedImageCount.value, 'append')
 }
 
 async function resetGalleryImagePage() {
@@ -871,7 +894,7 @@ async function resetGalleryImagePage() {
 }
 
 async function applyLargeLibrarySearchResultImageIds(imageIds: string[] | null) {
-  if (!library.value.largeLibraryMode) return
+  if (!galleryUsesPages.value) return
   largeLibrarySearchResultIds.value = imageIds
   if (!imageIds) {
     await loadGalleryImagePage(0, 'replace')
@@ -879,6 +902,49 @@ async function applyLargeLibrarySearchResultImageIds(imageIds: string[] | null) 
   }
   await loadGalleryImagePage(0, 'replace')
 }
+
+async function refreshArtistSettings() {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    onArtistSettingsSaved(await invoke<ArtistConfig>('artist_settings_command'))
+  } catch (error) {
+    errorText.value = formatError(error)
+  }
+}
+
+function onArtistSettingsSaved(config: ArtistConfig) {
+  artistConfig.value = config
+  if (!config.enabled) activeArtist.value = null
+}
+
+function showArtistGallery(account: ArtistAccount) {
+  closeImageDetail()
+  if (activeArtist.value?.id === account.id) return
+  showAllImages()
+  galleryCurrentQueryTotalCount.value = 0
+  artistPageImages = null
+  activeArtist.value = account
+}
+
+function leaveArtistGallery() {
+  activeArtist.value = null
+}
+
+function onArtistAssignmentChanged(renamed?: ArtistAccount) {
+  if (renamed && renamed.id === activeArtist.value?.id) activeArtist.value = renamed
+  if (activeArtist.value) {
+    clearAllSearchInputs()
+    if (!isGalleryPageLoading.value) void loadGalleryImagePage(0, 'replace')
+  }
+}
+
+watch(
+  () => library.value.images,
+  (images) => {
+    if (!activeArtist.value || viewMode.value !== 'gallery' || images === artistPageImages) return
+    if (!isGalleryPageLoading.value) void loadGalleryImagePage(0, 'replace')
+  },
+)
 
 type KnownAutoTagSuggestion = {
   tagEn: string
@@ -1825,13 +1891,11 @@ const settingsScrollProgress = computed(() => {
 
 const showWorkspaceScrollProgress = computed(() => {
   if (viewMode.value === 'gallery') return galleryScrollableHeight.value > 1
-  if (viewMode.value === 'settings') return settingsScrollableHeight.value > 1
   return false
 })
 
 const workspaceScrollProgress = computed(() => {
   if (viewMode.value === 'gallery') return galleryScrollProgress.value
-  if (viewMode.value === 'settings') return settingsScrollProgress.value
   return 0
 })
 
@@ -2153,6 +2217,7 @@ onMounted(async () => {
   const mountedStart = performance.now()
   console.info(`[startup-prof] App.vue onMounted_start_ms=${mountedStart.toFixed(1)}`)
   initAppSettingsFromStorage()
+  void refreshArtistSettings()
   void refreshGpuRuntimeStatus().catch(() => {})
   expandedReferenceBoardFolderIds.value = readStoredIdSet(expandedReferenceBoardFolderIdsStorageKey)
   previewReferenceBoardIds.value = readStoredIdSet(previewReferenceBoardIdsStorageKey)
@@ -2470,24 +2535,30 @@ watch(batchTagDraft, () => {
 })
 
 watch(
-  [viewMode, activeUserFolderId, unclassifiedOnlyParentFolderId],
-  async ([nextViewMode, nextFolderId], [prevViewMode, prevFolderId]) => {
+  [viewMode, activeUserFolderId, unclassifiedOnlyParentFolderId, () => activeArtist.value?.id],
+  async ([nextViewMode, nextFolderId, , nextArtistId], [prevViewMode, prevFolderId, , prevArtistId]) => {
+    const scopeChanged = prevFolderId !== nextFolderId || nextArtistId !== prevArtistId
+    if (prevArtistId && !nextArtistId && !library.value.largeLibraryMode) {
+      galleryPageRequest += 1
+      isGalleryPageLoading.value = false
+      largeLibrarySearchResultIds.value = null
+      await loadLibrary({ silent: true })
+    }
     if (
       isGalleryBatchMode.value &&
-      (prevViewMode !== nextViewMode || prevFolderId !== nextFolderId || nextViewMode !== 'gallery')
+      (prevViewMode !== nextViewMode || scopeChanged || nextViewMode !== 'gallery')
     ) {
       exitGalleryBatchMode()
     }
 
-    if (nextViewMode === 'gallery' && prevFolderId !== nextFolderId) {
+    if (nextViewMode === 'gallery' && scopeChanged) {
       clearAllSearchInputs()
-    }
-    if (nextViewMode === 'gallery' && library.value.largeLibraryMode) {
+    } else if (nextViewMode === 'gallery' && galleryUsesPages.value) {
       await resetGalleryImagePage()
     }
 
-    const prevScopeKey = galleryScrollScopeKeyOf(prevFolderId)
-    const nextScopeKey = galleryScrollScopeKeyOf(nextFolderId)
+    const prevScopeKey = prevArtistId ? `artist:${prevArtistId}` : galleryScrollScopeKeyOf(prevFolderId)
+    const nextScopeKey = nextArtistId ? `artist:${nextArtistId}` : galleryScrollScopeKeyOf(nextFolderId)
 
     if (prevViewMode === 'gallery') {
       saveGalleryScrollPosition(prevScopeKey)
@@ -2497,9 +2568,6 @@ watch(
       restoreGalleryScrollPosition(nextScopeKey)
       await nextTick()
       updateViewportSize()
-    } else if (nextViewMode === 'settings') {
-      await nextTick()
-      refreshSettingsScrollMetrics()
     }
   },
 )
@@ -2531,8 +2599,8 @@ watch(
   },
 )
 
-watch(viewMode, (nextViewMode) => {
-  if (nextViewMode === 'settings') {
+watch(settingsOpen, (isOpen) => {
+  if (isOpen) {
     void refreshProcessingFailures()
   }
 })
@@ -2566,6 +2634,7 @@ async function loadLibrary(options?: { silent?: boolean }) {
     if (
       library.value.largeLibraryMode &&
       viewMode.value === 'gallery' &&
+      !activeArtist.value &&
       (activeUserFolderId.value !== 'all' || unclassifiedOnlyParentFolderId.value !== null)
     ) {
       await resetGalleryImagePage()
@@ -2786,6 +2855,16 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (folderImageMoveConfirmOpen.value && event.key === 'Escape') {
     event.preventDefault()
     folderImageMoveConfirmOpen.value = false
+    return
+  }
+  if (removeFolderConfirmPath.value && event.key === 'Escape') {
+    event.preventDefault()
+    closeRemoveFolderConfirm()
+    return
+  }
+  if (settingsOpen.value && event.key === 'Escape') {
+    event.preventDefault()
+    closeSettings()
     return
   }
   if (event.key === 'Escape') {
@@ -3431,8 +3510,15 @@ function openSettings() {
   saveActiveReferenceBoardBeforeLeaving()
   closeTagManager()
   closeTagManagerTagContextMenu()
-  viewMode.value = 'settings'
   sidebarHoverOpen.value = false
+  settingsOpen.value = true
+  void refreshProcessingFailures()
+  void refreshArtistSettings()
+}
+
+function closeSettings() {
+  settingsOpen.value = false
+  folderImageMoveConfirmOpen.value = false
 }
 
 function openTagManagerPanel() {
@@ -4268,6 +4354,7 @@ async function importMigrationBackup() {
       pathMappings,
     })
     applyMigrationFrontendSettings(inspection.frontendSettings)
+    await refreshArtistSettings()
     statusText.value = `已导入备份：${inspection.imageCount} 张图片，${inspection.referenceBoardCount} 个参考板`
     errorText.value = ''
   } catch (error) {
@@ -4321,6 +4408,9 @@ const {
 } = useGpuRuntime(() => setInferenceDevice('cuda'))
 
 const settingsViewHandlers = {
+  closeSettings,
+  onArtistSettingsSaved,
+  onArtistRecognitionApplied: onArtistAssignmentChanged,
   useCpuInference: () => setInferenceDevice('cpu'),
   detectGpuRuntime: () => startGpuRuntime('probe'),
   chooseGpuPython: () => startGpuRuntime('probe', true),
@@ -4382,16 +4472,20 @@ const settingsViewHandlers = {
 const leftSidebarHandlers = {
   closeHover: closeSidebarByHover,
   closeByToggle: closeSidebarByToggle,
-  showAllImages,
-  showRandomImages,
-  showFavoriteImages,
-  showUnclassifiedImages,
-  showTrashImages,
-  openTagManager: openTagManagerPanel,
+  showAllImages: () => { closeSettings(); leaveArtistGallery(); showAllImages() },
+  showRandomImages: () => { closeSettings(); leaveArtistGallery(); showRandomImages() },
+  showFavoriteImages: () => { closeSettings(); leaveArtistGallery(); showFavoriteImages() },
+  showUnclassifiedImages: () => { closeSettings(); leaveArtistGallery(); showUnclassifiedImages() },
+  showTrashImages: () => { closeSettings(); leaveArtistGallery(); showTrashImages() },
+  openTagManager: () => { closeSettings(); openTagManagerPanel() },
   openFolderSectionMenu,
   openFolderMenu,
   startFolderPointer,
-  onUserFolderRowClick,
+  onUserFolderRowClick: (folder: Parameters<typeof onUserFolderRowClick>[0]) => {
+    closeSettings()
+    leaveArtistGallery()
+    onUserFolderRowClick(folder)
+  },
   startUserFolderRename,
   toggleFolderExpanded,
   setRenamingUserFolderName,
@@ -4478,6 +4572,7 @@ const referenceBoardViewHandlers = {
 }
 
 const galleryViewHandlers = {
+  leaveArtistGallery,
   setGalleryElement,
   onGalleryScroll,
   setSearchViewportState,
@@ -4850,7 +4945,7 @@ console.info(
       <div class="app-titlebar__left">
         <span class="app-titlebar__brand">illuTag</span>
         <span class="app-titlebar__view">
-          {{ viewMode === 'settings' ? '设置' : viewMode === 'board' ? '参考板' : '图库' }}
+          {{ viewMode === 'board' ? '参考板' : '图库' }}
         </span>
       </div>
       <div
@@ -4926,7 +5021,8 @@ console.info(
       :visible="sidebarOpen"
       :sidebar-pinned="sidebarPinnedEffective"
       :view-mode="viewMode"
-      :active-user-folder-id="activeUserFolderId"
+      :settings-open="settingsOpen"
+      :active-user-folder-id="activeArtist ? null : activeUserFolderId"
       :tag-manager-open="tagManagerOpen"
       :folder-tree="folderTree"
       :image-drag-active="Boolean(dragState)"
@@ -4971,83 +5067,14 @@ console.info(
       class="workspace"
       :class="{
         'is-titlebar-pinned': isTitlebarPinned,
-        'is-settings-view': isSettingsView,
         'is-reference-preview-active': isReferencePreviewActive && rightSidebarLayoutFixed,
         'is-right-sidebar-fixed': rightSidebarLayoutFixed,
       }"
     >
       <Transition name="workspace-switch" mode="out-in">
         <div :key="workspaceTransitionKey" class="workspace-view">
-          <SettingsView
-            v-if="viewMode === 'settings'"
-            :sidebar-pinned="sidebarPinned"
-            :auto-hide-titlebar-in-window-mode="autoHideTitlebarInWindowMode"
-            :auto-fix-right-sidebar-on-preview="autoFixRightSidebarOnPreview"
-            :show-gallery-scrollbar="showGalleryScrollbar"
-            :gallery-scrollbar-sidebar-mode="galleryScrollbarSidebarMode"
-            :folder-image-drop-mode="folderImageDropMode"
-            :inference-device="inferenceDevice"
-            :gpu-runtime-status="gpuRuntimeStatus"
-            :gpu-runtime-error="gpuRuntimeError"
-            :gpu-runtime-busy="gpuRuntimeBusy"
-            :gpu-runtime-installing="gpuRuntimeInstalling"
-            :gpu-runtime-cancelling="gpuRuntimeCancelling"
-            :wd-requested-device="lastBackgroundScanProgress?.wdRequestedDevice"
-            :wd-actual-device="lastBackgroundScanProgress?.wdActualDevice"
-            :wd-fallback-reason="lastBackgroundScanProgress?.wdFallbackReason"
-            :clip-image-device-status="clipImageDeviceStatus"
-            :thumbnail-cache-enabled="thumbnailCacheEnabled"
-            :is-thumbnail-generation-running="isThumbnailGenerationRunning"
-            :is-thumbnail-generation-paused="isThumbnailGenerationPaused"
-            :thumbnail-progress-text="thumbnailProgressText"
-            :thumbnail-progress-percent="thumbnailProgressPercent"
-            :thumbnail-recent-errors="thumbnailRecentErrors"
-            :is-atmosphere-generation-running="isAtmosphereGenerationRunning"
-            :is-atmosphere-generation-paused="isAtmosphereGenerationPaused"
-            :atmosphere-progress-text="atmosphereProgressText"
-            :atmosphere-progress-percent="atmosphereProgressPercent"
-            :atmosphere-recent-errors="atmosphereRecentErrors"
-            :is-color-signature-generation-running="isColorSignatureGenerationRunning"
-            :is-color-signature-generation-paused="isColorSignatureGenerationPaused"
-            :color-signature-progress-text="colorSignatureProgressText"
-            :color-signature-progress-percent="colorSignatureProgressPercent"
-            :color-signature-recent-errors="colorSignatureRecentErrors"
-            :auto-scan-on-startup="autoScanOnStartup"
-            :is-one-click-scan-running="startupAutoScanPipelineRunning"
-            :is-background-scan-running="isBackgroundScanRunning"
-            :is-background-scan-paused="isBackgroundScanPaused"
-            :scan-progress-text="scanProgressText"
-            :scan-recent-errors="scanRecentErrors"
-            :is-natural-language-scan-running="isNaturalLanguageScanRunning"
-            :is-natural-language-scan-paused="isNaturalLanguageScanPaused"
-            :natural-language-scan-progress-text="naturalLanguageScanProgressText"
-            :natural-language-scan-recent-errors="naturalLanguageScanRecentErrors"
-            :theme-mode="themeMode"
-            :app-version="currentAppVersion"
-            :update-checking="updateChecking"
-            :update-available="updateAvailable"
-            :update-latest-version="updateLatestVersion"
-            :update-status-text="updateDisplayText"
-            :data-directory-path="dataDirectoryInfo?.dataDir ?? ''"
-            :data-directory-warning="dataDirectoryInfo?.fallbackMessage ?? ''"
-            :legacy-data-directory-path="dataDirectoryInfo?.legacyDataDir ?? ''"
-            :is-selecting-data-directory="isSelectingDataDirectory"
-            :next-data-directory-path="nextDataDirectoryPath"
-            :data-directory-selection-notice="dataDirectorySelectionNotice"
-            :data-directory-selection-error="dataDirectorySelectionError"
-            :folder-path-input="folderPathInput"
-            :is-picking-folder="isPickingFolder"
-            :is-adding-folder="isAddingFolder"
-            :is-loading="isLoading"
-            :error-text="errorText"
-            :folders="library.folders"
-            :user-folders="library.userFolders"
-            :processing-failures="processingFailures"
-            :handlers="settingsViewHandlers"
-          />
-
           <ReferenceBoardView
-            v-else-if="viewMode === 'board'"
+            v-if="viewMode === 'board'"
             :active-reference-board="activeReferenceBoard"
             :active-reference-board-items="activeReferenceBoardItems"
             :board-pan="boardPan"
@@ -5083,7 +5110,8 @@ console.info(
             :external-image-device-notice="externalImageDeviceNotice"
             :gallery-browse-mode="galleryBrowseMode"
             :is-loading="isLoading"
-            :large-library-mode="library.largeLibraryMode"
+            :large-library-mode="galleryUsesPages"
+            :artist-scope-name="activeArtist ? artistName(activeArtist) : ''"
             :gallery-loaded-image-count="galleryLoadedImageCount"
             :gallery-total-image-count="galleryTotalImageCount"
             :can-load-more-gallery-images="canLoadMoreGalleryImages"
@@ -5176,9 +5204,78 @@ console.info(
       </article>
     </div>
 
+    <SettingsView
+      v-if="settingsOpen"
+      :artist-config="artistConfig"
+      :sidebar-pinned="sidebarPinned"
+      :auto-hide-titlebar-in-window-mode="autoHideTitlebarInWindowMode"
+      :auto-fix-right-sidebar-on-preview="autoFixRightSidebarOnPreview"
+      :show-gallery-scrollbar="showGalleryScrollbar"
+      :gallery-scrollbar-sidebar-mode="galleryScrollbarSidebarMode"
+      :folder-image-drop-mode="folderImageDropMode"
+      :inference-device="inferenceDevice"
+      :gpu-runtime-status="gpuRuntimeStatus"
+      :gpu-runtime-error="gpuRuntimeError"
+      :gpu-runtime-busy="gpuRuntimeBusy"
+      :gpu-runtime-installing="gpuRuntimeInstalling"
+      :gpu-runtime-cancelling="gpuRuntimeCancelling"
+      :wd-requested-device="lastBackgroundScanProgress?.wdRequestedDevice"
+      :wd-actual-device="lastBackgroundScanProgress?.wdActualDevice"
+      :wd-fallback-reason="lastBackgroundScanProgress?.wdFallbackReason"
+      :clip-image-device-status="clipImageDeviceStatus"
+      :thumbnail-cache-enabled="thumbnailCacheEnabled"
+      :is-thumbnail-generation-running="isThumbnailGenerationRunning"
+      :is-thumbnail-generation-paused="isThumbnailGenerationPaused"
+      :thumbnail-progress-text="thumbnailProgressText"
+      :thumbnail-progress-percent="thumbnailProgressPercent"
+      :thumbnail-recent-errors="thumbnailRecentErrors"
+      :is-atmosphere-generation-running="isAtmosphereGenerationRunning"
+      :is-atmosphere-generation-paused="isAtmosphereGenerationPaused"
+      :atmosphere-progress-text="atmosphereProgressText"
+      :atmosphere-progress-percent="atmosphereProgressPercent"
+      :atmosphere-recent-errors="atmosphereRecentErrors"
+      :is-color-signature-generation-running="isColorSignatureGenerationRunning"
+      :is-color-signature-generation-paused="isColorSignatureGenerationPaused"
+      :color-signature-progress-text="colorSignatureProgressText"
+      :color-signature-progress-percent="colorSignatureProgressPercent"
+      :color-signature-recent-errors="colorSignatureRecentErrors"
+      :auto-scan-on-startup="autoScanOnStartup"
+      :is-one-click-scan-running="startupAutoScanPipelineRunning"
+      :is-background-scan-running="isBackgroundScanRunning"
+      :is-background-scan-paused="isBackgroundScanPaused"
+      :scan-progress-text="scanProgressText"
+      :scan-recent-errors="scanRecentErrors"
+      :is-natural-language-scan-running="isNaturalLanguageScanRunning"
+      :is-natural-language-scan-paused="isNaturalLanguageScanPaused"
+      :natural-language-scan-progress-text="naturalLanguageScanProgressText"
+      :natural-language-scan-recent-errors="naturalLanguageScanRecentErrors"
+      :theme-mode="themeMode"
+      :app-version="currentAppVersion"
+      :update-checking="updateChecking"
+      :update-available="updateAvailable"
+      :update-latest-version="updateLatestVersion"
+      :update-status-text="updateDisplayText"
+      :data-directory-path="dataDirectoryInfo?.dataDir ?? ''"
+      :data-directory-warning="dataDirectoryInfo?.fallbackMessage ?? ''"
+      :legacy-data-directory-path="dataDirectoryInfo?.legacyDataDir ?? ''"
+      :is-selecting-data-directory="isSelectingDataDirectory"
+      :next-data-directory-path="nextDataDirectoryPath"
+      :data-directory-selection-notice="dataDirectorySelectionNotice"
+      :data-directory-selection-error="dataDirectorySelectionError"
+      :folder-path-input="folderPathInput"
+      :is-picking-folder="isPickingFolder"
+      :is-adding-folder="isAddingFolder"
+      :is-loading="isLoading"
+      :error-text="errorText"
+      :folders="library.folders"
+      :user-folders="library.userFolders"
+      :processing-failures="processingFailures"
+      :handlers="settingsViewHandlers"
+    />
+
     <div
-      v-if="isSettingsView && folderImageMoveConfirmOpen"
-      class="image-detail-modal__dialog-layer"
+      v-if="settingsOpen && folderImageMoveConfirmOpen"
+      class="image-detail-modal__dialog-layer image-detail-modal__dialog-layer--top"
       @click.self="folderImageMoveConfirmOpen = false"
     >
       <article
@@ -5206,7 +5303,11 @@ console.info(
       </article>
     </div>
 
-    <div v-if="removeFolderConfirmPath" class="image-detail-modal__dialog-layer" @click="closeRemoveFolderConfirm()">
+    <div
+      v-if="removeFolderConfirmPath"
+      class="image-detail-modal__dialog-layer image-detail-modal__dialog-layer--top"
+      @click="closeRemoveFolderConfirm()"
+    >
       <article class="image-detail-modal__dialog" @click.stop>
         <h4>确认移除索引</h4>
         <p class="image-detail-modal__dialog-text">该操作不会删除本地文件，仅移除该图库文件夹的索引。</p>
@@ -5708,6 +5809,14 @@ console.info(
                 <div class="image-detail-modal__meta-stack">
                   <div class="image-detail-modal__info-block">
                     <h3>{{ activeImageDetail.fileName }}</h3>
+                    <ImageArtistDetails
+                      v-if="artistConfig?.enabled"
+                      :key="activeImageDetail.id"
+                      :image-id="activeImageDetail.id"
+                      @browse="showArtistGallery"
+                      @changed="onArtistAssignmentChanged"
+                      @config-updated="onArtistSettingsSaved"
+                    />
                     <div class="image-detail-modal__meta-list">
                       <div class="image-detail-modal__meta-row">
                         <span>尺寸</span>

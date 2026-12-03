@@ -118,6 +118,8 @@ const PROCESSING_TASK_CLIP_IMAGE: &str = "clip_image";
 
 #[path = "gpu_runtime.rs"]
 pub mod gpu_runtime;
+#[path = "artists.rs"]
+pub mod artists;
 
 #[derive(Clone, Default)]
 pub struct AppState {
@@ -576,6 +578,8 @@ pub struct DataMigrationBackup {
     pub user_folder_rules: Vec<UserFolderRule>,
     pub app_meta: Vec<BackupAppMeta>,
     pub frontend_settings: serde_json::Value,
+    #[serde(default)]
+    pub artists: artists::ArtistBackup,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1058,6 +1062,18 @@ fn gallery_scope_where_sql(
     let trashed_where = format!(
         "COALESCE({alias}.source, '') <> 'reference' AND COALESCE({alias}.trashed, 0) != 0"
     );
+    if let Some(artist_id) = scope.strip_prefix("artist:") {
+        let Ok(artist_id) = artist_id.parse::<i64>() else {
+            return (Cow::Borrowed("0"), Vec::new());
+        };
+        return (
+            Cow::Owned(format!(
+                "{active_where} AND {alias}.id IN (SELECT image_id FROM image_artist_links WHERE {} = ?1)",
+                artists::EFFECTIVE_ARTIST_SQL,
+            )),
+            vec![Value::Integer(artist_id)],
+        );
+    }
     if let Some(parent_folder_id) = unclassified_only_parent_folder_id {
         return (
             Cow::Owned(format!(
@@ -1274,8 +1290,12 @@ pub fn add_gallery_folder(folder_path: String, state: &AppState) -> Result<Libra
     let existing_meta = load_existing_library_image_meta(&tx)?;
     let found = scan_images(Path::new(&folder_path), scanned_at, &mut seen_paths, &existing_meta);
 
+    let artist_rules = artists::active_rules(&tx)?;
     for image in &found {
         upsert_image(&tx, folder_id, image)?;
+        if !existing_meta.contains_key(&image.path) {
+            artists::identify_new(&tx, &artist_rules, &image.path, &image.file_name)?;
+        }
     }
     sync_user_folder_tree_for_library_directory(&tx, &folder_path, &found, scanned_at)?;
 
@@ -5273,6 +5293,7 @@ pub fn import_data_migration_backup(
     import_user_folder_rules_from_backup(&tx, &backup)?;
     import_reference_boards_from_backup(&tx, &backup)?;
     import_app_meta_from_backup(&tx, &backup)?;
+    artists::import_backup(&tx, &backup.artists)?;
 
     tx.commit()
         .map_err(|error| format!("Failed to commit migration import: {error}"))?;
@@ -5527,6 +5548,7 @@ fn build_data_migration_backup(
         user_folder_rules: load_backup_user_folder_rules(conn)?,
         app_meta: load_backup_app_meta(conn)?,
         frontend_settings,
+        artists: artists::export_backup(conn)?,
     })
 }
 
@@ -8481,6 +8503,10 @@ pub fn import_reference_board_item_to_library(
         ],
     )
     .map_err(|error| format!("保存图库图片索引失败：{error}"))?;
+    let artist_rules = artists::active_rules(&tx)?;
+    if let Some(name) = target_path.file_name().and_then(|name| name.to_str()) {
+        artists::identify_new(&tx, &artist_rules, &target_path_text, name)?;
+    }
     tx.execute(
         "UPDATE reference_board_items SET image_id = ?1 WHERE id = ?2",
         params![target_path_text, item_id],
@@ -8551,6 +8577,7 @@ fn open_database(database_path: &Path) -> Result<Connection, String> {
     conn.busy_timeout(std::time::Duration::from_millis(5000))
         .map_err(|error| format!("Failed to set SQLite busy_timeout: {error}"))?;
     migrate_database(&conn)?;
+    artists::migrate(&conn)?;
     Ok(conn)
 }
 
@@ -10247,6 +10274,7 @@ fn scan_all_folders_and_collect_new_images(
     set_scan_progress_removed_missing_images(progress, removed_missing_images);
     let mut known_paths = load_known_paths(&conn)?;
     let mut existing_meta = load_existing_library_image_meta(&conn)?;
+    let artist_rules = artists::active_rules(&conn)?;
 
     let folders = conn
         .prepare(
@@ -10301,6 +10329,7 @@ fn scan_all_folders_and_collect_new_images(
                 },
             );
             if is_new {
+                artists::identify_new(&conn, &artist_rules, &image.path, &image.file_name)?;
                 known_paths.insert(image.path.clone());
                 new_image_ids.push(image.path.clone());
                 newly_found_images.push(image.clone());

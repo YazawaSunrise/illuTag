@@ -1451,6 +1451,88 @@ fn reveal_file_path_in_file_manager_command(source_path: String) -> Result<(), S
 }
 
 #[tauri::command]
+fn artist_settings_command(
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistSettings, String> {
+    illutag_core::library::artists::settings(&state)
+}
+
+#[tauri::command]
+fn save_artist_settings_command(
+    config: illutag_core::library::artists::ArtistSettings,
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistSettings, String> {
+    illutag_core::library::artists::save_settings(config, &state)
+}
+
+#[tauri::command]
+async fn preview_artist_samples_command(
+    rules: Vec<illutag_core::library::artists::ArtistRule>,
+    repost_handles: Vec<String>,
+    names: String,
+) -> Result<Vec<illutag_core::library::artists::SampleMatch>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        illutag_core::library::artists::preview_samples(rules, repost_handles, names)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn recognize_library_artists_command(
+    apply: bool,
+    state: State<'_, AppState>,
+) -> Result<illutag_core::library::artists::LibraryRecognition, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        illutag_core::library::artists::recognize_library(apply, &state)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn image_artist_detail_command(
+    image_id: String,
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistDetail, String> {
+    illutag_core::library::artists::detail(&image_id, &state)
+}
+
+#[tauri::command]
+fn set_image_artist_command(
+    image_id: String,
+    mode: String,
+    handle: Option<String>,
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistDetail, String> {
+    illutag_core::library::artists::set_image_artist(&image_id, &mode, handle.as_deref(), &state)
+}
+
+#[tauri::command]
+fn set_artist_nickname_command(
+    artist_id: i64,
+    nickname: String,
+    state: State<AppState>,
+) -> Result<(), String> {
+    illutag_core::library::artists::set_nickname(artist_id, &nickname, &state)
+}
+
+#[tauri::command]
+fn mark_account_as_repost_command(
+    handle: String,
+    image_id: String,
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::MarkRepostResult, String> {
+    illutag_core::library::artists::mark_account_as_repost(&handle, &image_id, &state)
+}
+
+#[tauri::command]
+fn open_artist_x_profile_command(handle: String) -> Result<(), String> {
+    open_path_with_default_app(&illutag_core::library::artists::x_profile_url(&handle)?)
+}
+
+#[tauri::command]
 fn open_external_url_command(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     let allowed = trimmed.starts_with("https://github.com/YazawaSunrise/illuTag")
@@ -1782,6 +1864,15 @@ fn main() {
             reveal_file_path_in_file_manager_command,
             open_data_directory_command,
             open_external_url_command,
+            artist_settings_command,
+            save_artist_settings_command,
+            preview_artist_samples_command,
+            recognize_library_artists_command,
+            image_artist_detail_command,
+            set_image_artist_command,
+            set_artist_nickname_command,
+            mark_account_as_repost_command,
+            open_artist_x_profile_command,
             window_close_command
         ])
         .run(tauri::generate_context!())
