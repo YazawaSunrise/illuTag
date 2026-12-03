@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Edit from '@icon-park/vue-next/es/icons/Edit'
 import FolderClose from '@icon-park/vue-next/es/icons/FolderClose'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
+import FolderPlus from '@icon-park/vue-next/es/icons/FolderPlus'
 import Notepad from '@icon-park/vue-next/es/icons/Notepad'
 import Pin from '@icon-park/vue-next/es/icons/Pin'
+import Plus from '@icon-park/vue-next/es/icons/Plus'
+import PreviewOpen from '@icon-park/vue-next/es/icons/PreviewOpen'
 
 type ReferenceBoardRow =
   | { kind: 'folder'; id: number; name: string; hasBoards: boolean; isExpanded: boolean }
@@ -352,14 +357,16 @@ function onBoardClick(boardId: number) {
               handlers.openBoardDraft('board', boardContextMenu.folderId, boardContextMenu.x, boardContextMenu.y)
             "
           >
-            新建参考板
+            <Plus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>新建参考板</span>
           </button>
           <button
             v-if="boardContextMenu.folderId === null"
             type="button"
             @click="handlers.openBoardDraft('folder', null, boardContextMenu.x, boardContextMenu.y)"
           >
-            新建参考板文件夹
+            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>新建参考板文件夹</span>
           </button>
         </template>
         <template v-else-if="boardContextMenu.kind === 'folder'">
@@ -369,24 +376,32 @@ function onBoardClick(boardId: number) {
               handlers.openBoardDraft('board', boardContextMenu.folderId, boardContextMenu.x, boardContextMenu.y)
             "
           >
-            新建参考板
+            <Plus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>新建参考板</span>
           </button>
           <button type="button" @click="handlers.renameReferenceBoardFolder(boardContextMenu.folderId)">
-            重命名文件夹
+            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>重命名文件夹</span>
           </button>
+          <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteReferenceBoardFolder(boardContextMenu.folderId)">
-            删除文件夹
+            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除文件夹</span>
           </button>
         </template>
         <template v-else>
           <button type="button" @click="handlers.toggleReferenceBoardPreview(boardContextMenu.boardId)">
-            {{ isPreviewed(boardContextMenu.boardId) ? '取消预览参考板' : '预览参考板' }}
+            <PreviewOpen class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>{{ isPreviewed(boardContextMenu.boardId) ? '取消预览参考板' : '预览参考板' }}</span>
           </button>
           <button type="button" @click="handlers.renameReferenceBoard(boardContextMenu.boardId)">
-            重命名参考板
+            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>重命名参考板</span>
           </button>
+          <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteReferenceBoard(boardContextMenu.boardId)">
-            删除参考板
+            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除参考板</span>
           </button>
         </template>
       </div>

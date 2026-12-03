@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import AllApplication from '@icon-park/vue-next/es/icons/AllApplication'
 import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Edit from '@icon-park/vue-next/es/icons/Edit'
+import Filter from '@icon-park/vue-next/es/icons/Filter'
 import FolderClose from '@icon-park/vue-next/es/icons/FolderClose'
 import FolderFocusOne from '@icon-park/vue-next/es/icons/FolderFocusOne'
 import FolderOne from '@icon-park/vue-next/es/icons/FolderOne'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
+import FolderPlus from '@icon-park/vue-next/es/icons/FolderPlus'
 import Like from '@icon-park/vue-next/es/icons/Like'
 import SettingTwo from '@icon-park/vue-next/es/icons/SettingTwo'
 import ShuffleOne from '@icon-park/vue-next/es/icons/ShuffleOne'
@@ -244,7 +247,8 @@ defineProps<{
       >
         <template v-if="folderContextMenu.kind === 'space'">
           <button type="button" @click="handlers.openCreateFolderDraft(null, folderContextMenu.x, folderContextMenu.y)">
-            新建文件夹
+            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>新建文件夹</span>
           </button>
         </template>
         <template v-else>
@@ -252,20 +256,25 @@ defineProps<{
             type="button"
             @click="handlers.openCreateFolderDraft(folderContextMenu.folderId, folderContextMenu.x, folderContextMenu.y)"
           >
-            新建子文件夹
+            <FolderPlus class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>新建子文件夹</span>
           </button>
           <button type="button" @click="handlers.startUserFolderRename(folderContextMenu.folderId)">
-            重命名
+            <Edit class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>重命名</span>
           </button>
           <button
             v-if="handlers.canEditFolderRule(folderContextMenu.folderId)"
             type="button"
             @click="handlers.openFolderRuleEditor(folderContextMenu.folderId)"
           >
-            编辑规则
+            <Filter class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>编辑规则</span>
           </button>
+          <div class="context-menu__divider" aria-hidden="true" />
           <button class="is-danger" type="button" @click="handlers.deleteUserFolder(folderContextMenu.folderId)">
-            删除文件夹
+            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除文件夹</span>
           </button>
         </template>
       </div>

@@ -1,10 +1,19 @@
 ﻿<script setup lang="ts">
+import Caution from '@icon-park/vue-next/es/icons/Caution'
 import Close from '@icon-park/vue-next/es/icons/Close'
+import Copy from '@icon-park/vue-next/es/icons/Copy'
+import Down from '@icon-park/vue-next/es/icons/Down'
+import Download from '@icon-park/vue-next/es/icons/Download'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
 import Info from '@icon-park/vue-next/es/icons/Info'
 import Lightning from '@icon-park/vue-next/es/icons/Lightning'
+import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
 import Platte from '@icon-park/vue-next/es/icons/Platte'
+import Plus from '@icon-park/vue-next/es/icons/Plus'
+import Refresh from '@icon-park/vue-next/es/icons/Refresh'
 import SettingTwo from '@icon-park/vue-next/es/icons/SettingTwo'
+import Up from '@icon-park/vue-next/es/icons/Up'
+import Upload from '@icon-park/vue-next/es/icons/Upload'
 import Write from '@icon-park/vue-next/es/icons/Write'
 import { computed, nextTick, ref, toRefs } from 'vue'
 import type { FolderImageDropMode, InferenceDevice } from '../composables/useAppSettings'
@@ -546,7 +555,8 @@ function organizedExportSelection() {
                   :disabled="isPickingFolder || isAddingFolder"
                   @click="handlers.pickFolder()"
                 >
-                  选择并添加图库文件夹
+                  <Plus theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>选择并添加图库文件夹</span>
                 </button>
               </form>
 
@@ -576,7 +586,8 @@ function organizedExportSelection() {
                   :disabled="!dataDirectoryPath"
                   @click="handlers.openDataDirectory()"
                 >
-                  打开数据目录
+                  <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>打开数据目录</span>
                 </button>
                 <button
                   class="secondary-button"
@@ -584,7 +595,8 @@ function organizedExportSelection() {
                   :disabled="!dataDirectoryPath || isSelectingDataDirectory"
                   @click="handlers.selectDataDirectory()"
                 >
-                  {{ isSelectingDataDirectory ? '正在选择…' : '选择数据目录' }}
+                  <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>{{ isSelectingDataDirectory ? '正在选择…' : '选择数据目录' }}</span>
                 </button>
               </div>
               <div v-if="nextDataDirectoryPath" class="settings__data-directory-main" role="status">
@@ -607,8 +619,14 @@ function organizedExportSelection() {
                 <p class="settings-card__subtitle">换机迁移配置索引，或导出为普通系统文件夹</p>
               </div>
               <div class="settings__export-actions">
-                <button class="secondary-button" type="button" @click="openExportDialog('migration')">数据迁移备份</button>
-                <button class="secondary-button" type="button" @click="openExportDialog('organized')">整理结果导出</button>
+                <button class="secondary-button" type="button" @click="openExportDialog('migration')">
+                  <Download theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>数据迁移备份</span>
+                </button>
+                <button class="secondary-button" type="button" @click="openExportDialog('organized')">
+                  <Upload theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>整理结果导出</span>
+                </button>
               </div>
             </div>
           </section>
@@ -742,7 +760,8 @@ function organizedExportSelection() {
                 :disabled="isOneClickScanRunning"
                 @click="handlers.runOneClickScan()"
               >
-                {{ isOneClickScanRunning ? '一键标注中…' : '一键标注' }}
+                <Lightning theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                <span>{{ isOneClickScanRunning ? '一键标注中…' : '一键标注' }}</span>
               </button>
             </div>
 
@@ -1072,8 +1091,29 @@ function organizedExportSelection() {
                 :aria-expanded="processingFailuresExpanded"
                 @click="toggleProcessingFailures()"
               >
-                <span>处理失败的图片（{{ groupedProcessingFailures.length }}）</span>
-                <span>{{ processingFailuresExpanded ? '收起' : '展开' }}</span>
+                <span class="settings__processing-failures-title">
+                  <Caution theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>处理失败的图片（{{ groupedProcessingFailures.length }}）</span>
+                </span>
+                <span class="settings__processing-failures-chevron">
+                  <span>{{ processingFailuresExpanded ? '收起' : '展开' }}</span>
+                  <Up
+                    v-if="processingFailuresExpanded"
+                    theme="outline"
+                    :size="13"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                  <Down
+                    v-else
+                    theme="outline"
+                    :size="13"
+                    :stroke-width="3"
+                    :fill="['currentColor']"
+                    aria-hidden="true"
+                  />
+                </span>
               </button>
               <div v-if="processingFailuresExpanded" class="settings__processing-failures-list">
                 <article
@@ -1109,14 +1149,16 @@ function organizedExportSelection() {
                       class="secondary-button"
                       @click="handlers.copyProcessingFailurePath(group.sourcePath)"
                     >
-                      复制路径
+                      <Copy theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                      <span>复制路径</span>
                     </button>
                     <button
                       type="button"
                       class="secondary-button"
                       @click="handlers.revealProcessingFailurePath(group.sourcePath)"
                     >
-                      定位
+                      <FolderOpen theme="outline" :size="12" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                      <span>定位</span>
                     </button>
                   </div>
                 </article>
@@ -1136,7 +1178,7 @@ function organizedExportSelection() {
           <section v-show="category === 'artists'" class="settings-category" aria-label="画师识别">
             <div class="settings-category__head">
               <h2>画师识别</h2>
-              <p>从本地文件名自动解析 X（Twitter）画师 ID，纯本地运行，不联网抓取</p>
+              <p>从本地文件名自动解析 X（Twitter）画师 ID，并可后台慢速同步昵称与头像</p>
             </div>
             <ArtistSettings
               :config="artistConfig"
@@ -1164,7 +1206,8 @@ function organizedExportSelection() {
                   :disabled="updateChecking"
                   @click="handlers.checkForUpdates()"
                 >
-                  {{ updateChecking ? '检查中…' : '检查更新' }}
+                  <Refresh theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>{{ updateChecking ? '检查中…' : '检查更新' }}</span>
                 </button>
                 <button
                   v-if="updateAvailable"
@@ -1172,7 +1215,8 @@ function organizedExportSelection() {
                   type="button"
                   @click="handlers.openLatestRelease()"
                 >
-                  打开 GitHub
+                  <LinkOut theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                  <span>打开 GitHub</span>
                 </button>
               </div>
             </div>
@@ -1187,7 +1231,15 @@ function organizedExportSelection() {
       <article class="settings-export-dialog" @click.stop>
         <header class="settings-export-dialog__header">
           <h3>{{ exportDialogMode === 'migration' ? '数据迁移备份' : '整理结果导出' }}</h3>
-          <button type="button" class="settings-export-dialog__close" @click="closeExportDialog()">×</button>
+          <button
+            type="button"
+            class="settings-export-dialog__close"
+            title="关闭弹窗"
+            aria-label="关闭弹窗"
+            @click="closeExportDialog()"
+          >
+            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          </button>
         </header>
 
         <div v-if="exportDialogMode === 'migration'" class="settings-export-dialog__body">
@@ -1207,8 +1259,14 @@ function organizedExportSelection() {
             </p>
           </section>
           <div class="settings-export-dialog__actions">
-            <button class="secondary-button" type="button" @click="handlers.importMigrationBackup()">导入备份</button>
-            <button class="primary-button" type="button" @click="handlers.exportMigrationBackup()">导出备份</button>
+            <button class="secondary-button" type="button" @click="handlers.importMigrationBackup()">
+              <Upload theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <span>导入备份</span>
+            </button>
+            <button class="primary-button" type="button" @click="handlers.exportMigrationBackup()">
+              <Download theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <span>导出备份</span>
+            </button>
           </div>
         </div>
 
@@ -1217,8 +1275,24 @@ function organizedExportSelection() {
             用于不继续使用 illuTag 时，导出一份普通文件夹结构，方便在系统文件管理器或其他软件中继续整理。
           </p>
           <div class="settings-export-dialog__scope-switch">
-            <label><input v-model="organizedExportScope" type="radio" value="all" /><span>全部文件夹</span></label>
-            <label><input v-model="organizedExportScope" type="radio" value="selected" /><span>指定文件夹</span></label>
+            <div class="settings__segmented-control" role="group" aria-label="导出范围">
+              <button
+                type="button"
+                :class="{ 'is-active': organizedExportScope === 'all' }"
+                :aria-pressed="organizedExportScope === 'all'"
+                @click="organizedExportScope = 'all'"
+              >
+                全部文件夹
+              </button>
+              <button
+                type="button"
+                :class="{ 'is-active': organizedExportScope === 'selected' }"
+                :aria-pressed="organizedExportScope === 'selected'"
+                @click="organizedExportScope = 'selected'"
+              >
+                指定文件夹
+              </button>
+            </div>
           </div>
           <div v-if="organizedExportScope === 'selected'" class="settings-export-dialog__folder-picker">
             <p class="settings-export-dialog__folder-picker-hint">
@@ -1259,7 +1333,8 @@ function organizedExportSelection() {
               :disabled="organizedExportScope === 'selected' && selectedOrganizedFolderIds.size === 0"
               @click="handlers.exportOrganizedFolderResult(organizedExportSelection())"
             >
-              选择导出目录
+              <FolderOpen theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <span>选择导出目录</span>
             </button>
           </div>
         </div>

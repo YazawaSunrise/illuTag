@@ -1,9 +1,11 @@
 ﻿<script setup lang="ts">
+import AppSwitch from '@icon-park/vue-next/es/icons/AppSwitch'
+import CircleDoubleUp from '@icon-park/vue-next/es/icons/CircleDoubleUp'
+import Close from '@icon-park/vue-next/es/icons/Close'
+import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
+import Delete from '@icon-park/vue-next/es/icons/Delete'
 import LoadingOne from '@icon-park/vue-next/es/icons/LoadingOne'
 import Search from '@icon-park/vue-next/es/icons/Search'
-import CircleDoubleUp from '@icon-park/vue-next/es/icons/CircleDoubleUp'
-import AppSwitch from '@icon-park/vue-next/es/icons/AppSwitch'
-import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SegmentedMasonry from './SegmentedMasonry.vue'
 import type { GalleryLayoutItem } from '../types/gallery'
@@ -693,9 +695,10 @@ function onSearchWheel(event: WheelEvent) {
                 <button
                   type="button"
                   class="gallery-search__chip-remove"
+                  aria-label="移除标签"
                   @click.stop="handlers.removeSearchZhSuggestion(tag.tagEn)"
                 >
-                  ×
+                  <CloseSmall theme="outline" :size="10" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
                 </button>
               </span>
             </div>
@@ -1104,7 +1107,9 @@ function onSearchWheel(event: WheelEvent) {
     </div>
 
     <div v-if="previewDragOverDeleteZone" class="gallery-delete-overlay" aria-hidden="true">
-      <span class="gallery-delete-overlay__icon">🗑</span>
+      <span class="gallery-delete-overlay__icon">
+        <Delete theme="outline" :size="30" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+      </span>
     </div>
     <div v-if="visibleImages.length === 0" class="empty-panel">
       <h2>还没有图片</h2>
@@ -1162,7 +1167,7 @@ function onSearchWheel(event: WheelEvent) {
         aria-label="取消批量操作"
         @click="handlers.exitGalleryBatchMode()"
       >
-        ×
+        <Close theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
       </button>
     </div>
   </section>

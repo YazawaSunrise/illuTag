@@ -1,10 +1,23 @@
 ﻿<script setup lang="ts">
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
+import Close from '@icon-park/vue-next/es/icons/Close'
+import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
+import Copy from '@icon-park/vue-next/es/icons/Copy'
+import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Export from '@icon-park/vue-next/es/icons/Export'
+import Filter from '@icon-park/vue-next/es/icons/Filter'
 import FolderClose from '@icon-park/vue-next/es/icons/FolderClose'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
+import FolderWithdrawal from '@icon-park/vue-next/es/icons/FolderWithdrawal'
+import Like from '@icon-park/vue-next/es/icons/Like'
+import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
+import ListCheckbox from '@icon-park/vue-next/es/icons/ListCheckbox'
 import MoreApp from '@icon-park/vue-next/es/icons/MoreApp'
+import Plus from '@icon-park/vue-next/es/icons/Plus'
 import Pushpin from '@icon-park/vue-next/es/icons/Pushpin'
+import Tag from '@icon-park/vue-next/es/icons/Tag'
+import Undo from '@icon-park/vue-next/es/icons/Undo'
 import UpdateRotation from '@icon-park/vue-next/es/icons/UpdateRotation'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useGpuRuntime } from './composables/useGpuRuntime'
@@ -5375,10 +5388,28 @@ console.info(
     <div v-if="folderRuleEditor" class="folder-rule-editor-layer" @click="closeFolderRuleEditor()">
       <article class="folder-rule-editor" @click.stop>
         <header class="folder-rule-editor__header">
-          <h3>编辑规则 · {{ folderRuleEditor.folderName }}</h3>
-          <button type="button" class="folder-rule-editor__close" @click="closeFolderRuleEditor()">×</button>
+          <div class="folder-rule-editor__title-wrap">
+            <Filter
+              class="folder-rule-editor__title-icon"
+              theme="outline"
+              :size="15"
+              :stroke-width="3"
+              :fill="['currentColor']"
+              aria-hidden="true"
+            />
+            <h3>编辑规则 · {{ folderRuleEditor.folderName }}</h3>
+          </div>
+          <button
+            type="button"
+            class="folder-rule-editor__close"
+            title="关闭弹窗"
+            aria-label="关闭弹窗"
+            @click="closeFolderRuleEditor()"
+          >
+            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          </button>
         </header>
-        <div class="folder-rule-editor__hint">为文件夹创建规则:满足条件的图片将自动加入这个文件夹</div>
+        <div class="folder-rule-editor__hint">为文件夹创建规则：满足条件的图片将自动加入这个文件夹</div>
         <div class="folder-rule-editor__body">
           <section class="folder-rule-editor__section">
             <div class="folder-rule-editor__section-title">条件列表</div>
@@ -5441,7 +5472,8 @@ console.info(
                     :disabled="folderRuleEditor.conditions.length <= 1"
                     @click="removeFolderRuleCondition(condition.id)"
                   >
-                    删除
+                    <Delete theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                    <span>删除</span>
                   </button>
                 </div>
                 <div
@@ -5469,13 +5501,15 @@ console.info(
               </div>
             </div>
             <button type="button" class="secondary-button folder-rule-editor__add" @click="addFolderRuleCondition()">
-              新增条件
+              <Plus theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+              <span>新增条件</span>
             </button>
           </section>
         </div>
         <footer class="folder-rule-editor__footer">
-          <button type="button" class="secondary-button folder-rule-editor__delete" @click="deleteFolderRuleDraft()">
-            删除规则
+          <button type="button" class="danger-button folder-rule-editor__delete" @click="deleteFolderRuleDraft()">
+            <Delete theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除规则</span>
           </button>
           <div class="folder-rule-editor__footer-actions">
             <button type="button" class="secondary-button" @click="saveFolderRuleDraft(false)">保存规则</button>
@@ -5489,7 +5523,15 @@ console.info(
       <article class="batch-action-modal" @click.stop>
         <header class="batch-action-modal__header">
           <h3>{{ batchFolderPickerModal.title }}</h3>
-          <button type="button" class="batch-action-modal__close" @click="closeBatchFolderPickerModal()">×</button>
+          <button
+            type="button"
+            class="batch-action-modal__close"
+            title="关闭弹窗"
+            aria-label="关闭弹窗"
+            @click="closeBatchFolderPickerModal()"
+          >
+            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          </button>
         </header>
         <div class="batch-action-modal__body">
           <div class="batch-action-modal__hint">已选 {{ batchSelectedImageIds.length }} 张图片</div>
@@ -5539,7 +5581,15 @@ console.info(
       <article class="batch-action-modal batch-action-modal--tags" @click.stop>
         <header class="batch-action-modal__header">
           <h3>批量添加标签</h3>
-          <button type="button" class="batch-action-modal__close" @click="closeBatchTagModal()">×</button>
+          <button
+            type="button"
+            class="batch-action-modal__close"
+            title="关闭弹窗"
+            aria-label="关闭弹窗"
+            @click="closeBatchTagModal()"
+          >
+            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          </button>
         </header>
         <div class="batch-action-modal__body">
           <div class="batch-action-modal__hint">已选 {{ batchSelectedImageIds.length }} 张图片</div>
@@ -5553,7 +5603,14 @@ console.info(
               >
                 <span class="gallery-search__chip-text">{{ tag.label }}</span>
                 <small v-if="tag.subLabel" class="batch-action-modal__pending-sub">{{ tag.subLabel }}</small>
-                <button type="button" class="gallery-search__chip-remove" @click.stop="removePendingBatchTag(tag.id)">×</button>
+                <button
+                  type="button"
+                  class="gallery-search__chip-remove"
+                  aria-label="移除待添加标签"
+                  @click.stop="removePendingBatchTag(tag.id)"
+                >
+                  <CloseSmall theme="outline" :size="10" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                </button>
               </span>
               <p v-if="batchTagPending.length === 0" class="batch-action-modal__placeholder">暂未添加标签</p>
             </div>
@@ -5685,17 +5742,29 @@ console.info(
     >
       <article class="tag-manager-modal" @click.stop>
         <header class="tag-manager-modal__header">
-          <div class="tag-manager-modal__title">标签管理</div>
+          <div class="tag-manager-modal__title">
+            <Tag
+              class="tag-manager-modal__title-icon"
+              theme="outline"
+              :size="15"
+              :stroke-width="3"
+              :fill="['currentColor']"
+              aria-hidden="true"
+            />
+            <span>标签管理</span>
+          </div>
           <button
             class="tag-manager-modal__close"
             type="button"
+            title="关闭弹窗"
+            aria-label="关闭弹窗"
             @click="
               closeTagManager();
               endTagManagerTagDrag();
               closeTagManagerTagContextMenu();
             "
           >
-            ×
+            <Close theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
           </button>
         </header>
         <div class="tag-manager-modal__content">
@@ -5783,7 +5852,14 @@ console.info(
                 @contextmenu.prevent="openTagManagerTagContextMenu(tag, $event)"
               >
                 <span class="gallery-search__chip-text">{{ tag }}</span>
-                <button type="button" class="gallery-search__chip-remove" @click.stop="unassignTag(tag)">×</button>
+                <button
+                  type="button"
+                  class="gallery-search__chip-remove"
+                  aria-label="移出文件夹"
+                  @click.stop="unassignTag(tag)"
+                >
+                  <CloseSmall theme="outline" :size="10" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+                </button>
               </span>
               <p v-if="activeTagManagerFolderTags.length === 0" class="tag-manager-modal__placeholder">当前文件夹还没有标签</p>
             </div>
@@ -5797,7 +5873,10 @@ console.info(
           @click.stop
           @contextmenu.prevent
         >
-          <button class="is-danger" type="button" @click="deleteTagManagerTagFromContextMenu()">删除标签</button>
+          <button class="is-danger" type="button" @click="deleteTagManagerTagFromContextMenu()">
+            <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>删除标签</span>
+          </button>
         </div>
       </article>
     </div>
@@ -6122,8 +6201,14 @@ console.info(
           @click.stop
           @contextmenu.prevent
         >
-          <button type="button" @click="favoriteGalleryImageFromDetailMenu(activeImageDetail.id)">加入到我喜爱的</button>
-          <button type="button" @click="openGalleryImageWithDefaultApp(activeImageDetail.id)">使用默认软件打开</button>
+          <button type="button" @click="favoriteGalleryImageFromDetailMenu(activeImageDetail.id)">
+            <Like class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>加入到我喜爱的</span>
+          </button>
+          <button type="button" @click="openGalleryImageWithDefaultApp(activeImageDetail.id)">
+            <LinkOut class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+            <span>使用默认软件打开</span>
+          </button>
         </div>
       </article>
     </div>
@@ -6135,7 +6220,27 @@ console.info(
       @click.stop
       @contextmenu.prevent
     >
-      <button type="button" @click="openGalleryBatchModeFromContextMenu(galleryImageContextMenu.imageId)">批量操作</button>
+      <button type="button" @click="openGalleryBatchModeFromContextMenu(galleryImageContextMenu.imageId)">
+        <ListCheckbox class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>批量操作</span>
+      </button>
+      <button type="button" :disabled="isCopying" @click="copyGalleryImageToClipboard(galleryImageContextMenu.imageId)">
+        <Copy class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>复制</span>
+      </button>
+      <button type="button" @click="exportGalleryImage(galleryImageContextMenu.imageId)">
+        <Export class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>导出到本地</span>
+      </button>
+      <button type="button" @click="revealGalleryImageInFileManager(galleryImageContextMenu.imageId)">
+        <FolderOpen class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>在资源管理器中打开</span>
+      </button>
+      <button type="button" @click="openGalleryImageWithDefaultApp(galleryImageContextMenu.imageId)">
+        <LinkOut class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>使用默认软件打开</span>
+      </button>
+      <div class="context-menu__divider" aria-hidden="true" />
       <button
         v-if="
           activeUserFolderId === 'all' ||
@@ -6147,18 +6252,21 @@ console.info(
         type="button"
         @click="removeGalleryImageFromIndex(galleryImageContextMenu.imageId)"
       >
-        移入回收站
+        <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>移入回收站</span>
       </button>
       <template v-else-if="activeUserFolderId === 'trash'">
         <button type="button" @click="restoreGalleryImageFromTrash(galleryImageContextMenu.imageId)">
-          还原
+          <Undo class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <span>还原</span>
         </button>
         <button
           class="is-danger"
           type="button"
           @click="moveGalleryImageToSystemTrash(galleryImageContextMenu.imageId)"
         >
-          移动到系统回收站
+          <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <span>移动到系统回收站</span>
         </button>
       </template>
       <template v-else>
@@ -6167,20 +6275,18 @@ console.info(
           type="button"
           @click="removeGalleryImageFromFolder(galleryImageContextMenu.imageId)"
         >
-          从文件夹中移除
+          <FolderWithdrawal class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <span>从文件夹中移除</span>
         </button>
         <button
           class="is-danger"
           type="button"
           @click="removeGalleryImageFromIndex(galleryImageContextMenu.imageId)"
         >
-          移入回收站
+          <Delete class="context-menu__icon" theme="outline" :size="13" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+          <span>移入回收站</span>
         </button>
       </template>
-      <button type="button" :disabled="isCopying" @click="copyGalleryImageToClipboard(galleryImageContextMenu.imageId)">复制</button>
-      <button type="button" @click="exportGalleryImage(galleryImageContextMenu.imageId)">导出到本地</button>
-      <button type="button" @click="revealGalleryImageInFileManager(galleryImageContextMenu.imageId)">在资源管理器中打开</button>
-      <button type="button" @click="openGalleryImageWithDefaultApp(galleryImageContextMenu.imageId)">使用默认软件打开</button>
     </div>
 
     <div
