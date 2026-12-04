@@ -294,9 +294,10 @@ const sidebarPinnedEffective = computed(() => sidebarPinned.value)
 const gallerySidebarsDisabled = computed(
   () => viewMode.value === 'gallery' && (galleryBrowseMode.value === 'sidebar-disabled' || slideshowOpen.value),
 )
+const isScrollableMainView = computed(() => viewMode.value === 'gallery' || viewMode.value === 'artists')
 const sidebarOpen = computed(() => sidebarPinnedEffective.value || sidebarHoverOpen.value)
 const galleryScrollbarActive = computed(
-  () => viewMode.value === 'gallery' && showGalleryScrollbar.value && !slideshowOpen.value,
+  () => isScrollableMainView.value && showGalleryScrollbar.value && !slideshowOpen.value,
 )
 const galleryScrollbarControlsRightSidebar = computed(
   () => galleryScrollbarActive.value && !gallerySidebarsDisabled.value,
@@ -2077,10 +2078,24 @@ const {
   clamp,
 })
 
+const artistsScrollEl = ref<HTMLElement | null>(null)
 const galleryScrollbarMetricsVersion = ref(0)
+
+function onArtistsScrollElementChange(el: HTMLElement | null) {
+  artistsScrollEl.value = el
+  galleryScrollbarMetricsVersion.value += 1
+}
+
+const activeScrollContainerEl = computed(() =>
+  viewMode.value === 'artists' ? artistsScrollEl.value : galleryEl.value,
+)
+const activeScrollContainerTop = computed(() =>
+  viewMode.value === 'artists' ? artistsDirectoryScrollTop.value : galleryScrollTop.value,
+)
+
 const galleryScrollableHeight = computed(() => {
   void galleryScrollbarMetricsVersion.value
-  const element = galleryEl.value
+  const element = activeScrollContainerEl.value
   if (!element) return 0
   return Math.max(0, element.scrollHeight - element.clientHeight)
 })
@@ -2088,11 +2103,11 @@ const galleryScrollableHeight = computed(() => {
 const galleryScrollProgress = computed(() => {
   const maxScroll = galleryScrollableHeight.value
   if (maxScroll <= 0) return 0
-  return clamp(galleryScrollTop.value / maxScroll, 0, 1)
+  return clamp(activeScrollContainerTop.value / maxScroll, 0, 1)
 })
 
 watch(
-  [totalHeight, rightSidebarLayoutFixed, galleryScrollbarActive],
+  [totalHeight, rightSidebarLayoutFixed, galleryScrollbarActive, viewMode, artistsScrollEl],
   async () => {
     await nextTick()
     galleryScrollbarMetricsVersion.value += 1
@@ -2100,7 +2115,8 @@ watch(
 )
 
 const galleryScrollbarThumbStyle = computed(() => {
-  const element = galleryEl.value
+  void galleryScrollbarMetricsVersion.value
+  const element = activeScrollContainerEl.value
   if (!element || element.scrollHeight <= 0) {
     return { height: '100%', top: '0' }
   }
@@ -2109,7 +2125,7 @@ const galleryScrollbarThumbStyle = computed(() => {
   const maxThumbTravel = Math.max(0, 100 - thumbPercent)
   const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
   const offsetPercent = maxScroll > 0
-    ? (galleryScrollTop.value / maxScroll) * maxThumbTravel
+    ? (activeScrollContainerTop.value / maxScroll) * maxThumbTravel
     : 0
   return {
     height: `${thumbPercent}%`,
@@ -2135,7 +2151,7 @@ function startGalleryScrollbarDrag(event: PointerEvent) {
   galleryScrollbarDrag.value = {
     pointerId: event.pointerId,
     startY: event.clientY,
-    startScrollTop: galleryScrollTop.value,
+    startScrollTop: activeScrollContainerTop.value,
     trackHeight: track.clientHeight,
     thumbHeight: thumb?.clientHeight ?? 0,
   }
@@ -2144,7 +2160,7 @@ function startGalleryScrollbarDrag(event: PointerEvent) {
 
 function moveGalleryScrollbarDrag(event: PointerEvent) {
   const drag = galleryScrollbarDrag.value
-  const element = galleryEl.value
+  const element = activeScrollContainerEl.value
   if (!drag || drag.pointerId !== event.pointerId || !element) return
   const travel = Math.max(1, drag.trackHeight - drag.thumbHeight)
   const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight)
@@ -2197,12 +2213,12 @@ const settingsScrollProgress = computed(() => {
 })
 
 const showWorkspaceScrollProgress = computed(() => {
-  if (viewMode.value === 'gallery') return galleryScrollableHeight.value > 1
+  if (isScrollableMainView.value) return galleryScrollableHeight.value > 1
   return false
 })
 
 const workspaceScrollProgress = computed(() => {
-  if (viewMode.value === 'gallery') return galleryScrollProgress.value
+  if (isScrollableMainView.value) return galleryScrollProgress.value
   return 0
 })
 
@@ -5455,6 +5471,8 @@ console.info(
             @toggle-favorite="toggleArtistFavorite"
             @open-favorite-artists-feed="showFavoriteArtistsGallery"
             @open-artist-settings="openSettings()"
+            @set-scroll-element="onArtistsScrollElementChange"
+            @scroll-metrics-change="galleryScrollbarMetricsVersion += 1"
             @update-scroll-top="artistsDirectoryScrollTop = $event"
             @update-search-query="artistsDirectorySearchQuery = $event"
             @update-sort="artistsDirectorySort = $event"
