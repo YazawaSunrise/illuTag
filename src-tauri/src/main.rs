@@ -1528,10 +1528,13 @@ fn set_artist_favorite_command(
 }
 
 #[tauri::command]
-fn list_artist_directory_command(
-    state: State<AppState>,
+async fn list_artist_directory_command(
+    state: State<'_, AppState>,
 ) -> Result<Vec<illutag_core::library::artists::ArtistDirectoryItem>, String> {
-    illutag_core::library::artists::list_directory(&state)
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || illutag_core::library::artists::list_directory(&state))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

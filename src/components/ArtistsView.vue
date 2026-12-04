@@ -44,10 +44,17 @@ const emit = defineEmits<{
 }>()
 
 const AVATAR_PALETTE = ['#2b6f5a', '#3b6ea5', '#7c5cbf', '#b36b43', '#3d8380']
+const GRID_GAP = 16
+const SCROLL_TOP_PADDING = 18
+const CARD_FOOTER_HEIGHT = 58
+const CARD_BORDER_TOTAL = 2
+const OVERSCAN_ROWS_ABOVE = 2
+const OVERSCAN_ROWS_BELOW = 3
 
 const activeTab = ref<ArtistTab>(props.initialTab)
 const searchQuery = ref(props.initialSearchQuery)
 const sortBy = ref<ArtistSort>(props.initialSort)
+const failedThumbIds = ref<Record<number, boolean>>({})
 const failedCoverIds = ref<Record<number, boolean>>({})
 const failedAvatarIds = ref<Record<number, boolean>>({})
 
@@ -58,7 +65,13 @@ let isRestoringScroll = props.savedScrollTop > 0
 let unmounted = false
 
 const scrollEl = ref<HTMLElement | null>(null)
+const gridShellEl = ref<HTMLElement | null>(null)
+const viewportHeight = ref(720)
+const gridWidth = ref(960)
+const viewportScrollTop = ref(Math.max(0, props.savedScrollTop))
+
 let scrollResizeObserver: ResizeObserver | null = null
+let gridResizeObserver: ResizeObserver | null = null
 
 function captureFavoriteSnapshot() {
   sortFavoriteIdsSnapshot.value = new Set(
@@ -67,8 +80,21 @@ function captureFavoriteSnapshot() {
   snapshotCaptured = props.items.length > 0
 }
 
+function measureContainers() {
+  if (scrollEl.value) {
+    viewportHeight.value = Math.max(240, scrollEl.value.clientHeight)
+  }
+  if (gridShellEl.value) {
+    const measured = gridShellEl.value.clientWidth
+    if (measured > 0) {
+      gridWidth.value = measured
+    }
+  }
+}
+
 function notifyMetricsChange() {
   void nextTick().then(() => {
+    measureContainers()
     emit('scrollMetricsChange')
   })
 }
@@ -77,6 +103,7 @@ async function restoreSavedScroll() {
   if (scrollRestoredThisMount || !scrollEl.value || props.items.length === 0) return
   scrollRestoredThisMount = true
   const targetTop = props.savedScrollTop
+  viewportScrollTop.value = Math.max(0, targetTop)
   if (targetTop <= 0) {
     isRestoringScroll = false
     notifyMetricsChange()
@@ -85,12 +112,14 @@ async function restoreSavedScroll() {
   isRestoringScroll = true
   await nextTick()
   if (unmounted || !scrollEl.value) return
+  measureContainers()
   scrollEl.value.scrollTop = targetTop
   emit('scrollMetricsChange')
   requestAnimationFrame(() => {
     if (unmounted) return
     if (scrollEl.value) {
       scrollEl.value.scrollTop = targetTop
+      viewportScrollTop.value = scrollEl.value.scrollTop
     }
     isRestoringScroll = false
     emit('scrollMetricsChange')
@@ -100,6 +129,7 @@ async function restoreSavedScroll() {
 function onScroll() {
   const el = scrollEl.value
   if (!el) return
+  viewportScrollTop.value = el.scrollTop
   if (!isRestoringScroll) {
     emit('updateScrollTop', el.scrollTop)
   }
@@ -111,6 +141,7 @@ function setTab(next: ArtistTab) {
   activeTab.value = next
   captureFavoriteSnapshot()
   emit('updateTab', next)
+  viewportScrollTop.value = 0
   if (scrollEl.value) {
     scrollEl.value.scrollTop = 0
     emit('updateScrollTop', 0)
@@ -127,6 +158,11 @@ function setSort(next: ArtistSort) {
 
 watch(searchQuery, (next) => {
   emit('updateSearchQuery', next)
+  viewportScrollTop.value = 0
+  if (scrollEl.value) {
+    scrollEl.value.scrollTop = 0
+    emit('updateScrollTop', 0)
+  }
   notifyMetricsChange()
 })
 
@@ -137,6 +173,20 @@ watch(
   },
 )
 
+watch(gridShellEl, (el) => {
+  gridResizeObserver?.disconnect()
+  gridResizeObserver = null
+  if (!el) return
+  measureContainers()
+  if (typeof ResizeObserver !== 'undefined') {
+    gridResizeObserver = new ResizeObserver(() => {
+      measureContainers()
+      emit('scrollMetricsChange')
+    })
+    gridResizeObserver.observe(el)
+  }
+})
+
 watch(
   () => props.items,
   (nextItems, prevItems) => {
@@ -144,6 +194,7 @@ watch(
       captureFavoriteSnapshot()
     }
     if (!prevItems || prevItems.length !== nextItems.length) {
+      failedThumbIds.value = {}
       failedCoverIds.value = {}
       failedAvatarIds.value = {}
     }
@@ -160,8 +211,10 @@ onMounted(async () => {
     captureFavoriteSnapshot()
   }
   emit('setScrollElement', scrollEl.value)
+  measureContainers()
   if (scrollEl.value && typeof ResizeObserver !== 'undefined') {
     scrollResizeObserver = new ResizeObserver(() => {
+      measureContainers()
       emit('scrollMetricsChange')
     })
     scrollResizeObserver.observe(scrollEl.value)
@@ -181,6 +234,8 @@ onBeforeUnmount(() => {
   }
   scrollResizeObserver?.disconnect()
   scrollResizeObserver = null
+  gridResizeObserver?.disconnect()
+  gridResizeObserver = null
   emit('setScrollElement', null)
 })
 
@@ -220,6 +275,47 @@ const filteredItems = computed(() => {
   return matched
 })
 
+const gridMetrics = computed(() => {
+  const width = Math.max(220, gridWidth.value)
+  const minCardWidth = Math.max(200, Math.min(250, Math.round(width * 0.165)))
+  const columnCount = Math.max(1, Math.floor((width + GRID_GAP) / (minCardWidth + GRID_GAP)))
+  const cardWidth = (width - GRID_GAP * (columnCount - 1)) / columnCount
+  const coverHeight = Math.max(120, Math.round(cardWidth * 0.75))
+  const cardHeight = coverHeight + CARD_FOOTER_HEIGHT + CARD_BORDER_TOTAL
+  const rowStride = cardHeight + GRID_GAP
+  return { columnCount, coverHeight, cardHeight, rowStride }
+})
+
+const totalRows = computed(() =>
+  Math.ceil(filteredItems.value.length / gridMetrics.value.columnCount),
+)
+
+const totalGridHeight = computed(() =>
+  totalRows.value > 0 ? totalRows.value * gridMetrics.value.rowStride - GRID_GAP : 0,
+)
+
+const visibleRowRange = computed(() => {
+  const rows = totalRows.value
+  if (rows === 0) return { startRow: 0, endRow: 0 }
+  const stride = gridMetrics.value.rowStride
+  const top = Math.max(0, viewportScrollTop.value - SCROLL_TOP_PADDING)
+  const height = Math.max(360, viewportHeight.value)
+  const startRow = Math.max(0, Math.floor(top / stride) - OVERSCAN_ROWS_ABOVE)
+  const endRow = Math.min(rows, Math.ceil((top + height) / stride) + OVERSCAN_ROWS_BELOW)
+  return { startRow, endRow }
+})
+
+const visibleGridItems = computed(() => {
+  const { columnCount } = gridMetrics.value
+  const { startRow, endRow } = visibleRowRange.value
+  return filteredItems.value.slice(startRow * columnCount, endRow * columnCount)
+})
+
+const visibleGridStyle = computed(() => ({
+  transform: `translateY(${visibleRowRange.value.startRow * gridMetrics.value.rowStride}px)`,
+  gridTemplateColumns: `repeat(${gridMetrics.value.columnCount}, minmax(0, 1fr))`,
+}))
+
 function badgeColorFor(handle: string) {
   let hash = 0
   for (let i = 0; i < handle.length; i += 1) {
@@ -234,9 +330,21 @@ function initialFor(account: ArtistAccount) {
 }
 
 function coverSrcFor(item: ArtistDirectoryItem) {
-  if (failedCoverIds.value[item.account.id]) return null
-  const raw = item.coverThumbnailPath || item.coverImagePath
-  return raw ? convertFileSrc(raw) : null
+  const id = item.account.id
+  if (failedCoverIds.value[id]) return null
+  if (!failedThumbIds.value[id] && item.coverThumbnailPath) {
+    return convertFileSrc(item.coverThumbnailPath)
+  }
+  return item.coverImagePath ? convertFileSrc(item.coverImagePath) : null
+}
+
+function onCoverError(item: ArtistDirectoryItem) {
+  const id = item.account.id
+  if (!failedThumbIds.value[id] && item.coverThumbnailPath && item.coverImagePath) {
+    failedThumbIds.value[id] = true
+    return
+  }
+  failedCoverIds.value[id] = true
 }
 
 function avatarSrcFor(account: ArtistAccount) {
@@ -337,76 +445,87 @@ function secondarySubtitle(account: ArtistAccount) {
         <p class="artists-view__empty-title">正在读取画师列表…</p>
       </div>
 
-      <div v-else-if="filteredItems.length > 0" class="artists-grid">
-        <article
-          v-for="item in filteredItems"
-          :key="item.account.id"
-          class="artist-dir-card"
-          @click="emit('selectArtist', item.account)"
-        >
-          <div class="artist-dir-card__cover">
-            <img
-              v-if="coverSrcFor(item)"
-              :src="coverSrcFor(item)!"
-              alt=""
-              loading="lazy"
-              draggable="false"
-              @error="failedCoverIds[item.account.id] = true"
-            />
-            <div
-              v-else
-              class="artist-dir-card__cover-fallback"
-              :style="{ background: badgeColorFor(item.account.handle) }"
-            >
-              <span>{{ initialFor(item.account) }}</span>
-            </div>
-            <span class="artist-dir-card__count">{{ item.imageCount }} 张</span>
-          </div>
-
-          <div class="artist-dir-card__footer">
-            <div class="artist-dir-card__identity">
-              <div
-                class="artist-dir-card__avatar"
-                :class="{ 'has-image': Boolean(avatarSrcFor(item.account)) }"
-                :style="avatarSrcFor(item.account) ? undefined : { background: badgeColorFor(item.account.handle) }"
-              >
-                <img
-                  v-if="avatarSrcFor(item.account)"
-                  :src="avatarSrcFor(item.account)!"
-                  alt=""
-                  draggable="false"
-                  @error="failedAvatarIds[item.account.id] = true"
-                />
-                <template v-else>{{ initialFor(item.account) }}</template>
-              </div>
-              <div class="artist-dir-card__names">
-                <div class="artist-dir-card__name" :title="artistName(item.account)">
-                  {{ artistName(item.account) }}
-                </div>
-                <div class="artist-dir-card__handle" :title="secondarySubtitle(item.account)">
-                  {{ secondarySubtitle(item.account) }}
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              class="artist-dir-card__fav"
-              :class="{ 'is-fav': item.account.isFavorite }"
-              :title="item.account.isFavorite ? '取消收藏画师' : '收藏画师'"
-              :aria-label="item.account.isFavorite ? '取消收藏画师' : '收藏画师'"
-              @click.stop="emit('toggleFavorite', item.account)"
-            >
-              <Star
-                :theme="item.account.isFavorite ? 'filled' : 'outline'"
-                :size="17"
-                :stroke-width="3"
-                :fill="['currentColor']"
-                aria-hidden="true"
+      <div
+        v-else-if="filteredItems.length > 0"
+        ref="gridShellEl"
+        class="artists-grid-shell"
+        :style="{ height: `${totalGridHeight}px` }"
+      >
+        <div class="artists-grid" :style="visibleGridStyle">
+          <article
+            v-for="item in visibleGridItems"
+            :key="item.account.id"
+            class="artist-dir-card"
+            :style="{ height: `${gridMetrics.cardHeight}px` }"
+            @click="emit('selectArtist', item.account)"
+          >
+            <div class="artist-dir-card__cover" :style="{ height: `${gridMetrics.coverHeight}px` }">
+              <img
+                v-if="coverSrcFor(item)"
+                :src="coverSrcFor(item)!"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                @error="onCoverError(item)"
               />
-            </button>
-          </div>
-        </article>
+              <div
+                v-else
+                class="artist-dir-card__cover-fallback"
+                :style="{ background: badgeColorFor(item.account.handle) }"
+              >
+                <span>{{ initialFor(item.account) }}</span>
+              </div>
+              <span class="artist-dir-card__count">{{ item.imageCount }} 张</span>
+            </div>
+
+            <div class="artist-dir-card__footer">
+              <div class="artist-dir-card__identity">
+                <div
+                  class="artist-dir-card__avatar"
+                  :class="{ 'has-image': Boolean(avatarSrcFor(item.account)) }"
+                  :style="avatarSrcFor(item.account) ? undefined : { background: badgeColorFor(item.account.handle) }"
+                >
+                  <img
+                    v-if="avatarSrcFor(item.account)"
+                    :src="avatarSrcFor(item.account)!"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    draggable="false"
+                    @error="failedAvatarIds[item.account.id] = true"
+                  />
+                  <template v-else>{{ initialFor(item.account) }}</template>
+                </div>
+                <div class="artist-dir-card__names">
+                  <div class="artist-dir-card__name" :title="artistName(item.account)">
+                    {{ artistName(item.account) }}
+                  </div>
+                  <div class="artist-dir-card__handle" :title="secondarySubtitle(item.account)">
+                    {{ secondarySubtitle(item.account) }}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="artist-dir-card__fav"
+                :class="{ 'is-fav': item.account.isFavorite }"
+                :title="item.account.isFavorite ? '取消收藏画师' : '收藏画师'"
+                :aria-label="item.account.isFavorite ? '取消收藏画师' : '收藏画师'"
+                @click.stop="emit('toggleFavorite', item.account)"
+              >
+                <Star
+                  :theme="item.account.isFavorite ? 'filled' : 'outline'"
+                  :size="17"
+                  :stroke-width="3"
+                  :fill="['currentColor']"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </article>
+        </div>
       </div>
 
       <div v-else class="artists-view__empty">
@@ -662,20 +781,27 @@ function secondarySubtitle(account: ArtistAccount) {
   height: 0;
 }
 
+.artists-grid-shell {
+  position: relative;
+  width: 100%;
+}
+
 .artists-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(200px, 15.5vw, 250px), 1fr));
   gap: 16px;
+  will-change: transform;
 }
 
 .artist-dir-card {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   border: 1px solid var(--illu-border-soft);
   border-radius: 14px;
   background: var(--illu-surface);
   overflow: hidden;
   cursor: pointer;
+  contain: layout style paint;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
@@ -688,7 +814,7 @@ function secondarySubtitle(account: ArtistAccount) {
 .artist-dir-card__cover {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  flex-shrink: 0;
   overflow: hidden;
   background: var(--illu-surface-3);
 }
@@ -722,8 +848,7 @@ function secondarySubtitle(account: ArtistAccount) {
   right: 10px;
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(12, 17, 24, 0.64);
-  backdrop-filter: blur(6px);
+  background: rgba(12, 17, 24, 0.76);
   color: #ffffff;
   font-size: 11.5px;
   font-weight: 600;
@@ -734,7 +859,10 @@ function secondarySubtitle(account: ArtistAccount) {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 12px;
+  height: 58px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 12px;
   border-top: 1px solid var(--illu-border-soft);
   background: var(--illu-surface);
 }

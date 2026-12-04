@@ -1026,7 +1026,9 @@ function showArtistsDirectory(tab?: 'all' | 'favorites') {
   }
   leaveArtistGallery()
   viewMode.value = 'artists'
-  void loadArtistDirectory()
+  if (artistDirectory.value.length === 0 && !artistDirectoryLoading.value) {
+    void loadArtistDirectory()
+  }
 }
 
 function showFavoriteArtistsGallery() {

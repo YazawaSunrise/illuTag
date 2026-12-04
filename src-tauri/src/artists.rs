@@ -779,6 +779,14 @@ pub fn set_favorite(
 
 pub fn list_directory(state: &AppState) -> Result<Vec<ArtistDirectoryItem>, String> {
     let conn = open_database(&state.database_path)?;
+    let avatar_dir = state.data_dir.join(AVATAR_DIR_NAME);
+    let existing_avatars: HashSet<String> = fs::read_dir(&avatar_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
     let sql = format!(
         "WITH ranked_images AS (
            SELECT
@@ -821,15 +829,19 @@ pub fn list_directory(state: &AppState) -> Result<Vec<ArtistDirectoryItem>, Stri
             let avatar_file: Option<String> = row.get(4)?;
             let count: i64 = row.get(8)?;
             let cover_image_path: Option<String> = row.get(9)?;
-            let raw_thumb_path: Option<String> = row.get(10)?;
-            let cover_thumbnail_path = raw_thumb_path.filter(|p| Path::new(p).is_file());
+            let cover_thumbnail_path: Option<String> = row.get(10)?;
+            let avatar_path = avatar_file
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty() && existing_avatars.contains(*name))
+                .map(|name| avatar_dir.join(name).to_string_lossy().into_owned());
             Ok(ArtistDirectoryItem {
                 account: ArtistAccount {
                     id: row.get(0)?,
                     handle: row.get(1)?,
                     nickname: row.get(2)?,
                     remote_name: row.get(3)?,
-                    avatar_path: resolve_avatar_path(&state.data_dir, avatar_file.as_deref()),
+                    avatar_path,
                     profile_synced_at: row.get(5)?,
                     profile_sync_status: row.get(6)?,
                     is_favorite: row.get(7)?,
