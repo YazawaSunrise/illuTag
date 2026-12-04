@@ -27,7 +27,7 @@ const AVATAR_WEBP_QUALITY: f32 = 82.0;
 const AVATAR_MAX_DOWNLOAD_BYTES: u64 = 4 * 1024 * 1024;
 const PROFILE_SYNC_INTERVAL_MS: u64 = 1200;
 const PROFILE_SYNC_MAX_CONSECUTIVE_NETWORK_ERRORS: usize = 3;
-const FXTWITTER_USER_AGENT: &str = "illuTag/1.0.9 (+https://github.com/YazawaSunrise/illuTag)";
+const FXTWITTER_USER_AGENT: &str = "illuTag/1.1.0 (+https://github.com/YazawaSunrise/illuTag)";
 
 fn default_true() -> bool {
     true
