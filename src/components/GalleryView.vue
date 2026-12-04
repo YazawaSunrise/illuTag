@@ -4,10 +4,13 @@ import CircleDoubleUp from '@icon-park/vue-next/es/icons/CircleDoubleUp'
 import Close from '@icon-park/vue-next/es/icons/Close'
 import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
 import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Left from '@icon-park/vue-next/es/icons/Left'
 import LoadingOne from '@icon-park/vue-next/es/icons/LoadingOne'
 import Search from '@icon-park/vue-next/es/icons/Search'
+import Star from '@icon-park/vue-next/es/icons/Star'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SegmentedMasonry from './SegmentedMasonry.vue'
+import { artistName, type ArtistDirectoryItem } from '../types/artists'
 import type { GalleryLayoutItem } from '../types/gallery'
 
 type DragState = {
@@ -67,6 +70,9 @@ const props = defineProps<{
   isLoading: boolean
   largeLibraryMode: boolean
   artistScopeName: string
+  artistScopeFavorite?: boolean
+  favoriteArtistsMode?: boolean
+  favoriteArtistItems?: ArtistDirectoryItem[]
   galleryLoadedImageCount: number
   galleryTotalImageCount: number
   canLoadMoreGalleryImages: boolean
@@ -1091,17 +1097,70 @@ function onSearchWheel(event: WheelEvent) {
       </div>
     </div>
 
-    <div v-if="artistScopeName" class="gallery-unclassified-toggle-row">
+    <div v-if="artistScopeName || favoriteArtistsMode" class="gallery-unclassified-toggle-row gallery-artist-bar">
       <button
         type="button"
-        class="gallery-unclassified-toggle gallery-artist-scope"
-        title="退出画师作品筛选"
-        aria-label="退出画师作品筛选"
-        @click="handlers.leaveArtistGallery()"
+        class="gallery-unclassified-toggle gallery-artist-back"
+        @click="handlers.returnToArtistsDirectory()"
       >
-        <span>{{ artistScopeName }} 的作品</span>
-        <CloseSmall :size="16" />
+        <Left theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
+        <span>{{ favoriteArtistsMode ? '返回画师卡片' : '返回画师列表' }}</span>
       </button>
+
+      <template v-if="artistScopeName">
+        <button
+          type="button"
+          class="gallery-unclassified-toggle gallery-artist-scope"
+          title="退出画师作品筛选"
+          aria-label="退出画师作品筛选"
+          @click="handlers.leaveArtistGallery()"
+        >
+          <span>{{ artistScopeName }} 的作品</span>
+          <CloseSmall :size="16" />
+        </button>
+        <button
+          type="button"
+          class="gallery-unclassified-toggle gallery-artist-fav-btn"
+          :class="{ 'is-fav': artistScopeFavorite }"
+          :title="artistScopeFavorite ? '取消收藏画师' : '收藏画师'"
+          @click="handlers.toggleActiveArtistFavorite()"
+        >
+          <Star
+            :theme="artistScopeFavorite ? 'filled' : 'outline'"
+            :size="15"
+            :stroke-width="3"
+            :fill="['currentColor']"
+            aria-hidden="true"
+          />
+          <span>{{ artistScopeFavorite ? '已收藏画师' : '收藏画师' }}</span>
+        </button>
+      </template>
+
+      <template v-else-if="favoriteArtistsMode">
+        <button
+          type="button"
+          class="gallery-unclassified-toggle gallery-artist-scope"
+          title="退出收藏画师混刷"
+          aria-label="退出收藏画师混刷"
+          @click="handlers.leaveArtistGallery()"
+        >
+          <span>收藏画师全部作品</span>
+          <CloseSmall :size="16" />
+        </button>
+        <div v-if="favoriteArtistItems && favoriteArtistItems.length > 0" class="gallery-fav-artist-pills">
+          <button
+            v-for="item in favoriteArtistItems"
+            :key="item.account.id"
+            type="button"
+            class="gallery-fav-artist-chip"
+            :title="`查看 ${artistName(item.account)} 的作品 (${item.imageCount})`"
+            @click="handlers.selectFavoriteArtistFromFeed(item.account)"
+          >
+            <span>{{ artistName(item.account) }}</span>
+            <small>{{ item.imageCount }}</small>
+          </button>
+        </div>
+      </template>
     </div>
     <div v-else-if="showUnclassifiedToggle" class="gallery-unclassified-toggle-row">
       <button type="button" class="gallery-unclassified-toggle" @click="handlers.toggleActiveFolderUnclassifiedOnly()">
@@ -1177,6 +1236,26 @@ function onSearchWheel(event: WheelEvent) {
 </template>
 
 <style scoped>
+.gallery-artist-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gallery-artist-back,
+.gallery-artist-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gallery-artist-fav-btn.is-fav {
+  border-color: var(--illu-fav-border);
+  background: var(--illu-fav-soft);
+  color: var(--illu-fav);
+}
+
 .gallery-artist-scope {
   display: inline-flex;
   align-items: center;
@@ -1189,5 +1268,39 @@ function onSearchWheel(event: WheelEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.gallery-fav-artist-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gallery-fav-artist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--illu-border);
+  border-radius: 999px;
+  background: var(--illu-surface);
+  color: var(--illu-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.gallery-fav-artist-chip:hover {
+  border-color: var(--illu-accent-border);
+  background: var(--illu-accent-soft);
+  color: var(--illu-accent-text);
+}
+
+.gallery-fav-artist-chip small {
+  color: var(--illu-text-muted);
+  font-size: 11px;
 }
 </style>

@@ -32,8 +32,9 @@ import LeftSidebar from './components/LeftSidebar.vue'
 import RightSidebar from './components/RightSidebar.vue'
 import ReferenceBoardView from './components/ReferenceBoardView.vue'
 import SettingsView from './components/SettingsView.vue'
+import ArtistsView from './components/ArtistsView.vue'
 import ImageArtistDetails from './components/ImageArtistDetails.vue'
-import { artistName, type ArtistAccount, type ArtistConfig } from './types/artists'
+import { artistName, type ArtistAccount, type ArtistConfig, type ArtistDirectoryItem } from './types/artists'
 import { formatDisplayPath } from './utils/pathDisplay'
 import SlideshowOverlay from './components/SlideshowOverlay.vue'
 import { useAppSettings, type FolderImageDropMode } from './composables/useAppSettings'
@@ -205,7 +206,15 @@ const galleryCurrentQueryTotalCount = ref(0)
 const largeLibrarySearchResultIds = ref<string[] | null>(null)
 const artistConfig = ref<ArtistConfig | null>(null)
 const activeArtist = ref<ArtistAccount | null>(null)
-const galleryUsesPages = computed(() => Boolean(activeArtist.value || library.value.largeLibraryMode))
+const favoriteArtistsGalleryActive = ref(false)
+const isArtistFilteredGallery = computed(() => Boolean(activeArtist.value || favoriteArtistsGalleryActive.value))
+const galleryUsesPages = computed(() => Boolean(isArtistFilteredGallery.value || library.value.largeLibraryMode))
+const artistDirectory = ref<ArtistDirectoryItem[]>([])
+const artistDirectoryLoading = ref(false)
+const artistsViewInitialTab = ref<'all' | 'favorites'>('all')
+const favoritedArtistDirectoryItems = computed(() =>
+  artistDirectory.value.filter((item) => Boolean(item.account.isFavorite)),
+)
 let galleryPageRequest = 0
 let artistPageImages: LibraryStore['images'] | null = null
 const updateChecking = ref(false)
@@ -305,9 +314,11 @@ const isTitlebarPinned = computed(() => {
   }
   return autoHideTitlebarInWindowMode.value ? isTitlebarHovered.value : true
 })
-const galleryScopeTransitionKey = computed(() =>
-  activeArtist.value ? `gallery:artist:${activeArtist.value.id}` : `gallery:${galleryScrollScopeKeyOf(activeUserFolderId.value)}`,
-)
+const galleryScopeTransitionKey = computed(() => {
+  if (activeArtist.value) return `gallery:artist:${activeArtist.value.id}`
+  if (favoriteArtistsGalleryActive.value) return 'gallery:favorite_artists'
+  return `gallery:${galleryScrollScopeKeyOf(activeUserFolderId.value)}`
+})
 const workspaceTransitionKey = computed(() =>
   viewMode.value === 'gallery' ? galleryScopeTransitionKey.value : viewMode.value,
 )
@@ -772,7 +783,7 @@ const {
   library,
   folderScopedImages: computed(() => {
     const images = library.value.images
-    return activeArtist.value ? (artistPageImages === images ? images : []) : folderScopedImages.value
+    return isArtistFilteredGallery.value ? (artistPageImages === images ? images : []) : folderScopedImages.value
   }),
   activeUserFolderId,
   randomGalleryVisitSerial,
@@ -801,12 +812,12 @@ const {
 })
 
 const galleryLoadedImageCount = computed(() =>
-  activeArtist.value && artistPageImages !== library.value.images ? 0 : library.value.images.length,
+  isArtistFilteredGallery.value && artistPageImages !== library.value.images ? 0 : library.value.images.length,
 )
 const galleryTotalImageCount = computed(() => {
   if (!galleryUsesPages.value) return visibleImages.value.length
   if (largeLibrarySearchResultIds.value) return largeLibrarySearchResultIds.value.length
-  if (activeArtist.value) return galleryCurrentQueryTotalCount.value
+  if (isArtistFilteredGallery.value) return galleryCurrentQueryTotalCount.value
   return galleryCurrentQueryTotalCount.value || library.value.totalImageCount || library.value.images.length
 })
 const canLoadMoreGalleryImages = computed(
@@ -819,6 +830,9 @@ const canLoadMoreGalleryImages = computed(
 function currentGalleryPageQuery() {
   if (activeArtist.value) {
     return { scope: `artist:${activeArtist.value.id}`, folderId: null, unclassifiedOnlyParentFolderId: null }
+  }
+  if (favoriteArtistsGalleryActive.value) {
+    return { scope: 'favorite_artists', folderId: null, unclassifiedOnlyParentFolderId: null }
   }
   const scope = activeUserFolderId.value
   const unclassifiedOnlyParentFolderIdForQuery =
@@ -892,7 +906,7 @@ async function loadGalleryImagePage(offset: number, mode: 'replace' | 'append') 
       imageOffset: 0,
       imageLimit: Math.max(images.length, page.limit),
     }
-    if (activeArtist.value) artistPageImages = library.value.images
+    if (isArtistFilteredGallery.value) artistPageImages = library.value.images
     if (mode === 'replace') {
       scrollGalleryToTop()
     }
@@ -935,28 +949,112 @@ async function refreshArtistSettings() {
   }
 }
 
+async function loadArtistDirectory(silent = false) {
+  try {
+    if (!silent) artistDirectoryLoading.value = true
+    const { invoke } = await import('@tauri-apps/api/core')
+    artistDirectory.value = await invoke<ArtistDirectoryItem[]>('list_artist_directory_command')
+  } catch (error) {
+    if (!silent) errorText.value = formatError(error)
+  } finally {
+    if (!silent) artistDirectoryLoading.value = false
+  }
+}
+
+function syncArtistAccountInDirectory(updated: ArtistAccount) {
+  let matched = false
+  artistDirectory.value = artistDirectory.value.map((item) => {
+    if (item.account.id !== updated.id) return item
+    matched = true
+    return { ...item, account: updated }
+  })
+  if (activeArtist.value?.id === updated.id) {
+    activeArtist.value = updated
+  }
+  if (!matched) {
+    void loadArtistDirectory(true)
+  }
+}
+
 function onArtistSettingsSaved(config: ArtistConfig) {
   artistConfig.value = config
-  if (!config.enabled) activeArtist.value = null
+  if (!config.enabled) {
+    leaveArtistGallery()
+  } else {
+    void loadArtistDirectory(true)
+  }
 }
 
 function showArtistGallery(account: ArtistAccount) {
   closeImageDetail()
-  if (activeArtist.value?.id === account.id) return
+  if (activeArtist.value?.id === account.id && viewMode.value === 'gallery') return
+  favoriteArtistsGalleryActive.value = false
   showAllImages()
   galleryCurrentQueryTotalCount.value = 0
   artistPageImages = null
   activeArtist.value = account
 }
 
+function showArtistsDirectory(tab: 'all' | 'favorites' = 'all') {
+  closeSettings()
+  closeImageDetail()
+  saveActiveReferenceBoardBeforeLeaving()
+  activeReferenceBoardId.value = null
+  artistsViewInitialTab.value = tab
+  leaveArtistGallery()
+  viewMode.value = 'artists'
+  void loadArtistDirectory()
+}
+
+function showFavoriteArtistsGallery() {
+  closeSettings()
+  closeImageDetail()
+  if (favoriteArtistsGalleryActive.value && viewMode.value === 'gallery' && !activeArtist.value) return
+  activeArtist.value = null
+  showAllImages()
+  galleryCurrentQueryTotalCount.value = 0
+  artistPageImages = null
+  favoriteArtistsGalleryActive.value = true
+  void loadArtistDirectory(true)
+}
+
+async function toggleArtistFavorite(account: ArtistAccount) {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const updated = await invoke<ArtistAccount>('set_artist_favorite_command', {
+      artistId: account.id,
+      isFavorite: !account.isFavorite,
+    })
+    syncArtistAccountInDirectory(updated)
+    if (favoriteArtistsGalleryActive.value && !activeArtist.value && viewMode.value === 'gallery') {
+      await resetGalleryImagePage()
+    }
+  } catch (error) {
+    errorText.value = formatError(error)
+  }
+}
+
+function returnToArtistsDirectory() {
+  const wasFavFeed = favoriteArtistsGalleryActive.value && !activeArtist.value
+  showArtistsDirectory(wasFavFeed ? 'favorites' : 'all')
+}
+
 function leaveArtistGallery() {
   activeArtist.value = null
+  favoriteArtistsGalleryActive.value = false
 }
 
 function onArtistAssignmentChanged(renamed?: ArtistAccount) {
+  if (renamed) {
+    syncArtistAccountInDirectory(renamed)
+  }
+  void loadArtistDirectory(true)
+  if (favoriteArtistsGalleryActive.value && !activeArtist.value) {
+    if (!isGalleryPageLoading.value) void loadGalleryImagePage(0, 'replace')
+    return
+  }
   const currentId = activeArtist.value?.id
   if (renamed && renamed.id === currentId) {
-    activeArtist.value = renamed
     return
   }
   if (activeArtist.value) {
@@ -968,7 +1066,7 @@ function onArtistAssignmentChanged(renamed?: ArtistAccount) {
 watch(
   () => library.value.images,
   (images) => {
-    if (!activeArtist.value || viewMode.value !== 'gallery' || images === artistPageImages) return
+    if (!isArtistFilteredGallery.value || viewMode.value !== 'gallery' || images === artistPageImages) return
     if (!isGalleryPageLoading.value) void loadGalleryImagePage(0, 'replace')
   },
 )
@@ -2395,12 +2493,11 @@ onMounted(async () => {
   console.info(`[startup-prof] App.vue onMounted_start_ms=${mountedStart.toFixed(1)}`)
   initAppSettingsFromStorage()
   void refreshArtistSettings()
+  void loadArtistDirectory(true)
   try {
     const { listen } = await import('@tauri-apps/api/event')
     unlistenArtistProfileUpdated = await listen<ArtistAccount>('artist-profile-updated', (event) => {
-      if (activeArtist.value?.id === event.payload.id) {
-        activeArtist.value = event.payload
-      }
+      syncArtistAccountInDirectory(event.payload)
     })
   } catch {
     // Non-Tauri environment fallback
@@ -2728,10 +2825,24 @@ watch(batchTagDraft, () => {
 })
 
 watch(
-  [viewMode, activeUserFolderId, unclassifiedOnlyParentFolderId, () => activeArtist.value?.id],
-  async ([nextViewMode, nextFolderId, , nextArtistId], [prevViewMode, prevFolderId, , prevArtistId]) => {
-    const scopeChanged = prevFolderId !== nextFolderId || nextArtistId !== prevArtistId
-    if (prevArtistId && !nextArtistId && !library.value.largeLibraryMode) {
+  [
+    viewMode,
+    activeUserFolderId,
+    unclassifiedOnlyParentFolderId,
+    () => activeArtist.value?.id,
+    favoriteArtistsGalleryActive,
+  ],
+  async (
+    [nextViewMode, nextFolderId, , nextArtistId, nextFavArtists],
+    [prevViewMode, prevFolderId, , prevArtistId, prevFavArtists],
+  ) => {
+    const prevArtistScope = Boolean(prevArtistId || prevFavArtists)
+    const nextArtistScope = Boolean(nextArtistId || nextFavArtists)
+    const scopeChanged =
+      prevFolderId !== nextFolderId ||
+      nextArtistId !== prevArtistId ||
+      prevFavArtists !== nextFavArtists
+    if (prevArtistScope && !nextArtistScope && !library.value.largeLibraryMode) {
       galleryPageRequest += 1
       isGalleryPageLoading.value = false
       largeLibrarySearchResultIds.value = null
@@ -2750,8 +2861,16 @@ watch(
       await resetGalleryImagePage()
     }
 
-    const prevScopeKey = prevArtistId ? `artist:${prevArtistId}` : galleryScrollScopeKeyOf(prevFolderId)
-    const nextScopeKey = nextArtistId ? `artist:${nextArtistId}` : galleryScrollScopeKeyOf(nextFolderId)
+    const prevScopeKey = prevArtistId
+      ? `artist:${prevArtistId}`
+      : prevFavArtists
+        ? 'favorite_artists'
+        : galleryScrollScopeKeyOf(prevFolderId)
+    const nextScopeKey = nextArtistId
+      ? `artist:${nextArtistId}`
+      : nextFavArtists
+        ? 'favorite_artists'
+        : galleryScrollScopeKeyOf(nextFolderId)
 
     if (prevViewMode === 'gallery') {
       saveGalleryScrollPosition(prevScopeKey)
@@ -2827,11 +2946,12 @@ async function loadLibrary(options?: { silent?: boolean }) {
     if (
       library.value.largeLibraryMode &&
       viewMode.value === 'gallery' &&
-      !activeArtist.value &&
+      !isArtistFilteredGallery.value &&
       (activeUserFolderId.value !== 'all' || unclassifiedOnlyParentFolderId.value !== null)
     ) {
       await resetGalleryImagePage()
     }
+    void loadArtistDirectory(true)
     restorePendingWorkspaceState()
     updateStatus()
   } catch (error) {
@@ -4668,6 +4788,8 @@ const leftSidebarHandlers = {
   showFavoriteImages: () => { closeSettings(); leaveArtistGallery(); showFavoriteImages() },
   showUnclassifiedImages: () => { closeSettings(); leaveArtistGallery(); showUnclassifiedImages() },
   showTrashImages: () => { closeSettings(); leaveArtistGallery(); showTrashImages() },
+  showArtistsDirectory: () => showArtistsDirectory('all'),
+  showFavoriteArtistsGallery,
   openTagManager: () => { closeSettings(); openTagManagerPanel() },
   openFolderSectionMenu,
   openFolderMenu,
@@ -4764,6 +4886,11 @@ const referenceBoardViewHandlers = {
 
 const galleryViewHandlers = {
   leaveArtistGallery,
+  returnToArtistsDirectory,
+  toggleActiveArtistFavorite: () => {
+    if (activeArtist.value) void toggleArtistFavorite(activeArtist.value)
+  },
+  selectFavoriteArtistFromFeed: (account: ArtistAccount) => showArtistGallery(account),
   setGalleryElement,
   onGalleryScroll,
   setSearchViewportState,
@@ -5136,7 +5263,7 @@ console.info(
       <div class="app-titlebar__left">
         <span class="app-titlebar__brand">illuTag</span>
         <span class="app-titlebar__view">
-          {{ viewMode === 'board' ? '参考板' : '图库' }}
+          {{ viewMode === 'board' ? '参考板' : viewMode === 'artists' ? '画师' : '图库' }}
         </span>
       </div>
       <div
@@ -5213,7 +5340,11 @@ console.info(
       :sidebar-pinned="sidebarPinnedEffective"
       :view-mode="viewMode"
       :settings-open="settingsOpen"
-      :active-user-folder-id="activeArtist ? null : activeUserFolderId"
+      :active-user-folder-id="isArtistFilteredGallery ? null : activeUserFolderId"
+      :active-artist-id="activeArtist?.id ?? null"
+      :favorite-artists-gallery-active="favoriteArtistsGalleryActive"
+      :artist-directory-count="artistDirectory.length"
+      :favorite-artist-count="favoritedArtistDirectoryItems.length"
       :tag-manager-open="tagManagerOpen"
       :folder-tree="folderTree"
       :image-drag-active="Boolean(dragState)"
@@ -5275,6 +5406,18 @@ console.info(
             :handlers="referenceBoardViewHandlers"
           />
 
+          <ArtistsView
+            v-else-if="viewMode === 'artists'"
+            :items="artistDirectory"
+            :loading="artistDirectoryLoading"
+            :recognition-enabled="Boolean(artistConfig?.enabled)"
+            :initial-tab="artistsViewInitialTab"
+            @select-artist="showArtistGallery"
+            @toggle-favorite="toggleArtistFavorite"
+            @open-favorite-artists-feed="showFavoriteArtistsGallery"
+            @open-artist-settings="openSettings()"
+          />
+
           <GalleryView
             v-else
             :preview-drag-over-delete-zone="previewDragOverDeleteZone"
@@ -5303,6 +5446,9 @@ console.info(
             :is-loading="isLoading"
             :large-library-mode="galleryUsesPages"
             :artist-scope-name="activeArtist ? artistName(activeArtist) : ''"
+            :artist-scope-favorite="Boolean(activeArtist?.isFavorite)"
+            :favorite-artists-mode="favoriteArtistsGalleryActive && !activeArtist"
+            :favorite-artist-items="favoritedArtistDirectoryItems"
             :gallery-loaded-image-count="galleryLoadedImageCount"
             :gallery-total-image-count="galleryTotalImageCount"
             :can-load-more-gallery-images="canLoadMoreGalleryImages"

@@ -1,6 +1,5 @@
 import { computed, nextTick, ref, type Ref } from 'vue'
-
-type ViewMode = 'gallery' | 'settings' | 'board'
+import type { ViewMode } from '../types/app-state'
 
 type ReferenceBoardFolderLike = {
   id: number

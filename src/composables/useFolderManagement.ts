@@ -1,4 +1,5 @@
 import { computed, nextTick, ref, type Ref } from 'vue'
+import type { ViewMode } from '../types/app-state'
 import type { GalleryImage } from '../types/gallery'
 
 type UserFolderLike = {
@@ -48,7 +49,7 @@ type FolderPointerState = {
 
 type UseFolderManagementOptions<TLibraryStore extends LibraryStoreLike> = {
   library: Ref<TLibraryStore>
-  viewMode: Ref<'gallery' | 'settings' | 'board'>
+  viewMode: Ref<ViewMode>
   activeReferenceBoardId: Ref<number | null>
   onLeaveReferenceBoard?: () => void
   setErrorText: (value: string) => void

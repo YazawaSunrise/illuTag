@@ -87,6 +87,17 @@ pub struct ArtistAccount {
     pub profile_synced_at: Option<i64>,
     #[serde(default)]
     pub profile_sync_status: Option<String>,
+    #[serde(default)]
+    pub is_favorite: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistDirectoryItem {
+    pub account: ArtistAccount,
+    pub image_count: usize,
+    pub cover_image_path: Option<String>,
+    pub cover_thumbnail_path: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -216,6 +227,7 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
            avatar_file TEXT,
            profile_synced_at INTEGER,
            profile_sync_status TEXT NOT NULL DEFAULT 'none',
+           is_favorite INTEGER NOT NULL DEFAULT 0,
            UNIQUE(platform, handle_key)
          );
          CREATE TABLE IF NOT EXISTS image_artist_links (
@@ -259,6 +271,10 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
         (
             "profile_sync_status",
             "ALTER TABLE artist_accounts ADD COLUMN profile_sync_status TEXT NOT NULL DEFAULT 'none'",
+        ),
+        (
+            "is_favorite",
+            "ALTER TABLE artist_accounts ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
         ),
     ] {
         if !existing_cols.contains(name) {
@@ -599,7 +615,7 @@ fn account(
 ) -> Result<Option<ArtistAccount>, String> {
     let Some(id) = id else { return Ok(None) };
     conn.query_row(
-        "SELECT id, handle, nickname, remote_name, avatar_file, profile_synced_at, profile_sync_status
+        "SELECT id, handle, nickname, remote_name, avatar_file, profile_synced_at, profile_sync_status, COALESCE(is_favorite, 0) != 0
          FROM artist_accounts WHERE id = ?1 AND platform = 'x'",
         [id],
         |r| {
@@ -612,6 +628,7 @@ fn account(
                 avatar_path: resolve_avatar_path(data_dir, avatar_file.as_deref()),
                 profile_synced_at: r.get(5)?,
                 profile_sync_status: r.get(6)?,
+                is_favorite: r.get(7)?,
             })
         },
     )
@@ -738,6 +755,92 @@ pub fn set_nickname(id: i64, nickname: &str, state: &AppState) -> Result<(), Str
         return Err("画师已不存在".into());
     }
     Ok(())
+}
+
+pub fn set_favorite(
+    artist_id: i64,
+    is_favorite: bool,
+    state: &AppState,
+) -> Result<ArtistAccount, String> {
+    let conn = open_database(&state.database_path)?;
+    let rows = conn
+        .execute(
+            "UPDATE artist_accounts SET is_favorite = ?2 WHERE id = ?1 AND platform = 'x'",
+            params![artist_id, if is_favorite { 1 } else { 0 }],
+        )
+        .map_err(db_error)?;
+    if rows == 0 {
+        return Err("画师已不存在".into());
+    }
+    let updated = account(&conn, &state.data_dir, Some(artist_id))?.ok_or("画师已不存在")?;
+    state.artist_profile_sync.notify_updated(&updated);
+    Ok(updated)
+}
+
+pub fn list_directory(state: &AppState) -> Result<Vec<ArtistDirectoryItem>, String> {
+    let conn = open_database(&state.database_path)?;
+    let sql = format!(
+        "WITH ranked_images AS (
+           SELECT
+             ({EFFECTIVE_ARTIST_SQL}) AS artist_id,
+             i.path AS image_path,
+             t.thumb_path AS thumb_path,
+             COUNT(*) OVER (PARTITION BY ({EFFECTIVE_ARTIST_SQL})) AS image_count,
+             ROW_NUMBER() OVER (
+               PARTITION BY ({EFFECTIVE_ARTIST_SQL})
+               ORDER BY COALESCE(i.is_favorite, 0) DESC, i.modified_at DESC, i.id ASC
+             ) AS rn
+           FROM image_artist_links l
+           JOIN images i ON i.id = l.image_id
+           LEFT JOIN image_thumbnails t ON t.image_id = i.id
+           WHERE ({EFFECTIVE_ARTIST_SQL}) IS NOT NULL
+             AND {ACTIVE_GALLERY_IMAGE_WHERE}
+             AND COALESCE(i.missing, 0) = 0
+         )
+         SELECT
+           aa.id,
+           aa.handle,
+           aa.nickname,
+           aa.remote_name,
+           aa.avatar_file,
+           aa.profile_synced_at,
+           aa.profile_sync_status,
+           COALESCE(aa.is_favorite, 0) != 0 AS is_favorite,
+           COALESCE(ri.image_count, 0) AS image_count,
+           ri.image_path,
+           ri.thumb_path
+         FROM artist_accounts aa
+         LEFT JOIN ranked_images ri ON ri.artist_id = aa.id AND ri.rn = 1
+         WHERE aa.platform = 'x'
+           AND (COALESCE(ri.image_count, 0) > 0 OR COALESCE(aa.is_favorite, 0) != 0)
+         ORDER BY is_favorite DESC, image_count DESC, LOWER(aa.handle) ASC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(db_error)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let avatar_file: Option<String> = row.get(4)?;
+            let count: i64 = row.get(8)?;
+            let cover_image_path: Option<String> = row.get(9)?;
+            let raw_thumb_path: Option<String> = row.get(10)?;
+            let cover_thumbnail_path = raw_thumb_path.filter(|p| Path::new(p).is_file());
+            Ok(ArtistDirectoryItem {
+                account: ArtistAccount {
+                    id: row.get(0)?,
+                    handle: row.get(1)?,
+                    nickname: row.get(2)?,
+                    remote_name: row.get(3)?,
+                    avatar_path: resolve_avatar_path(&state.data_dir, avatar_file.as_deref()),
+                    profile_synced_at: row.get(5)?,
+                    profile_sync_status: row.get(6)?,
+                    is_favorite: row.get(7)?,
+                },
+                image_count: count.max(0) as usize,
+                cover_image_path,
+                cover_thumbnail_path,
+            })
+        })
+        .map_err(db_error)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
 }
 
 pub fn mark_account_as_repost(
@@ -1457,7 +1560,7 @@ pub fn refresh_artist_profile(
 
 pub(super) fn export_backup(conn: &Connection) -> Result<ArtistBackup, String> {
     let mut accounts = conn
-        .prepare("SELECT id, handle, nickname, remote_name FROM artist_accounts WHERE platform = 'x'")
+        .prepare("SELECT id, handle, nickname, remote_name, COALESCE(is_favorite, 0) != 0 FROM artist_accounts WHERE platform = 'x'")
         .map_err(db_error)?;
     let accounts = accounts
         .query_map([], |row| {
@@ -1469,6 +1572,7 @@ pub(super) fn export_backup(conn: &Connection) -> Result<ArtistBackup, String> {
                 avatar_path: None,
                 profile_synced_at: None,
                 profile_sync_status: None,
+                is_favorite: row.get(4)?,
             })
         })
         .map_err(db_error)?
@@ -1512,6 +1616,13 @@ pub(super) fn import_backup(conn: &Connection, backup: &ArtistBackup) -> Result<
             conn.execute(
                 "UPDATE artist_accounts SET remote_name = COALESCE(NULLIF(remote_name, ''), ?2) WHERE id = ?1",
                 params![id, remote_name],
+            )
+            .map_err(db_error)?;
+        }
+        if existing.is_favorite {
+            conn.execute(
+                "UPDATE artist_accounts SET is_favorite = 1 WHERE id = ?1",
+                [id],
             )
             .map_err(db_error)?;
         }
@@ -1964,5 +2075,52 @@ mod tests {
                 .len(),
             5002
         );
+    }
+
+    #[test]
+    fn lists_artist_directory_and_filters_favorite_artists_scope() {
+        let fixture = Fixture::new();
+        let state = &fixture.1;
+        save_settings(
+            settings_for(
+                r"^@(?<handle>[A-Za-z0-9_]+)(?:$|[ \t].*)",
+                RuleRole::Artist,
+                vec![],
+            ),
+            state,
+        )
+        .unwrap();
+        let alpha_img = fixture.import("alpha-1", "@Alpha_Art.png");
+        let beta_img = fixture.import("beta-1", "@Beta_Art.png");
+        let alpha = detail(&alpha_img, state).unwrap().artist.unwrap();
+        let beta = detail(&beta_img, state).unwrap().artist.unwrap();
+
+        let dir_before = list_directory(state).unwrap();
+        assert_eq!(dir_before.len(), 2);
+        assert!(!dir_before[0].account.is_favorite);
+        assert!(dir_before.iter().all(|item| item.image_count == 1));
+        assert!(dir_before
+            .iter()
+            .all(|item| item.cover_image_path.is_some()));
+
+        let fav_beta = set_favorite(beta.id, true, state).unwrap();
+        assert!(fav_beta.is_favorite);
+
+        let dir_after = list_directory(state).unwrap();
+        assert_eq!(dir_after[0].account.id, beta.id);
+        assert!(dir_after[0].account.is_favorite);
+        assert!(!dir_after[1].account.is_favorite);
+
+        let fav_page =
+            list_gallery_images_page("favorite_artists".into(), None, None, 0, 50, state).unwrap();
+        assert_eq!(fav_page.total_image_count, 1);
+        assert_eq!(fav_page.images.len(), 1);
+        assert_eq!(fav_page.images[0].id, beta_img);
+        assert_ne!(fav_page.images[0].id, alpha_img);
+        assert_eq!(
+            list_gallery_image_ids_for_scope("favorite_artists".into(), None, None, state).unwrap(),
+            vec![beta_img]
+        );
+        assert!(alpha.id != beta.id);
     }
 }

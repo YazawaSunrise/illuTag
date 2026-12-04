@@ -9,12 +9,13 @@ import FolderOne from '@icon-park/vue-next/es/icons/FolderOne'
 import FolderOpen from '@icon-park/vue-next/es/icons/FolderOpen'
 import FolderPlus from '@icon-park/vue-next/es/icons/FolderPlus'
 import Like from '@icon-park/vue-next/es/icons/Like'
+import Peoples from '@icon-park/vue-next/es/icons/Peoples'
 import SettingTwo from '@icon-park/vue-next/es/icons/SettingTwo'
 import ShuffleOne from '@icon-park/vue-next/es/icons/ShuffleOne'
+import Star from '@icon-park/vue-next/es/icons/Star'
 import Tag from '@icon-park/vue-next/es/icons/Tag'
 import WaterfallsV from '@icon-park/vue-next/es/icons/WaterfallsV'
-
-type ViewMode = 'gallery' | 'settings' | 'board'
+import type { ViewMode } from '../types/app-state'
 
 type FolderTreeItem = {
   id: number
@@ -41,6 +42,10 @@ defineProps<{
   viewMode: ViewMode
   settingsOpen: boolean
   activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash' | null
+  activeArtistId: number | null
+  favoriteArtistsGalleryActive: boolean
+  artistDirectoryCount: number
+  favoriteArtistCount: number
   tagManagerOpen: boolean
   folderTree: FolderTreeItem[]
   imageDragActive: boolean
@@ -128,6 +133,37 @@ defineProps<{
           <span class="sidebar__nav-content">
             <Delete class="sidebar__nav-icon" theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" />
             <span class="sidebar__nav-label">回收站</span>
+          </span>
+        </button>
+
+        <div class="sidebar-gallery-section__title">
+          <Peoples class="sidebar__section-icon" theme="outline" :size="14" :stroke-width="3" :fill="['currentColor']" />
+          <span class="sidebar__section-label">画师</span>
+        </div>
+
+        <button
+          class="sidebar__nav-button"
+          type="button"
+          :class="{ 'is-active': viewMode === 'artists' || (viewMode === 'gallery' && activeArtistId !== null) }"
+          @click="handlers.showArtistsDirectory()"
+        >
+          <span class="sidebar__nav-content">
+            <Peoples class="sidebar__nav-icon" theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" />
+            <span class="sidebar__nav-label">画师列表</span>
+            <span v-if="artistDirectoryCount > 0" class="sidebar__nav-badge">{{ artistDirectoryCount }}</span>
+          </span>
+        </button>
+
+        <button
+          class="sidebar__nav-button"
+          type="button"
+          :class="{ 'is-active': viewMode === 'gallery' && favoriteArtistsGalleryActive }"
+          @click="handlers.showFavoriteArtistsGallery()"
+        >
+          <span class="sidebar__nav-content">
+            <Star class="sidebar__nav-icon" theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" />
+            <span class="sidebar__nav-label">收藏画师</span>
+            <span v-if="favoriteArtistCount > 0" class="sidebar__nav-badge">{{ favoriteArtistCount }}</span>
           </span>
         </button>
 

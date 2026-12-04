@@ -1519,6 +1519,22 @@ fn set_artist_nickname_command(
 }
 
 #[tauri::command]
+fn set_artist_favorite_command(
+    artist_id: i64,
+    is_favorite: bool,
+    state: State<AppState>,
+) -> Result<illutag_core::library::artists::ArtistAccount, String> {
+    illutag_core::library::artists::set_favorite(artist_id, is_favorite, &state)
+}
+
+#[tauri::command]
+fn list_artist_directory_command(
+    state: State<AppState>,
+) -> Result<Vec<illutag_core::library::artists::ArtistDirectoryItem>, String> {
+    illutag_core::library::artists::list_directory(&state)
+}
+
+#[tauri::command]
 fn mark_account_as_repost_command(
     handle: String,
     image_id: String,
@@ -1923,6 +1939,8 @@ fn main() {
             image_artist_detail_command,
             set_image_artist_command,
             set_artist_nickname_command,
+            set_artist_favorite_command,
+            list_artist_directory_command,
             mark_account_as_repost_command,
             open_artist_x_profile_command,
             artist_profile_sync_status_command,

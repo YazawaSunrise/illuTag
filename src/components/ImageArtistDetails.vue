@@ -9,6 +9,7 @@ import LinkOut from '@icon-park/vue-next/es/icons/LinkOut'
 import Plus from '@icon-park/vue-next/es/icons/Plus'
 import Refresh from '@icon-park/vue-next/es/icons/Refresh'
 import Search from '@icon-park/vue-next/es/icons/Search'
+import Star from '@icon-park/vue-next/es/icons/Star'
 import Switch from '@icon-park/vue-next/es/icons/Switch'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
@@ -254,6 +255,21 @@ async function refreshProfile() {
     refreshing.value = false
   }
 }
+
+function toggleFavorite() {
+  const artist = detail.value?.artist
+  if (!artist || busy.value) return
+  void run(async () => {
+    const updated = await invoke<ArtistAccount>('set_artist_favorite_command', {
+      artistId: artist.id,
+      isFavorite: !artist.isFavorite,
+    })
+    if (detail.value?.artist?.id === updated.id) {
+      detail.value = { ...detail.value, artist: updated }
+    }
+    emit('changed', updated)
+  })
+}
 </script>
 
 <template>
@@ -285,6 +301,23 @@ async function refreshProfile() {
             {{ artistSubtitle }}
           </div>
         </div>
+        <button
+          type="button"
+          class="artist-card__icon-btn"
+          :class="{ 'is-favorited': detail.artist.isFavorite }"
+          :title="detail.artist.isFavorite ? '取消收藏画师' : '收藏画师'"
+          :aria-label="detail.artist.isFavorite ? '取消收藏画师' : '收藏画师'"
+          :disabled="busy"
+          @click="toggleFavorite()"
+        >
+          <Star
+            :theme="detail.artist.isFavorite ? 'filled' : 'outline'"
+            :size="16"
+            :stroke-width="3"
+            :fill="['currentColor']"
+            aria-hidden="true"
+          />
+        </button>
         <button
           type="button"
           class="artist-card__icon-btn"
@@ -558,6 +591,16 @@ async function refreshProfile() {
   opacity: 1;
   background: var(--illu-accent-soft);
   color: var(--illu-accent-text);
+}
+
+.artist-card__icon-btn.is-favorited {
+  opacity: 1;
+  color: var(--illu-fav);
+}
+
+.artist-card__icon-btn.is-favorited:hover {
+  background: var(--illu-fav-soft);
+  color: var(--illu-fav);
 }
 
 .artist-card__toggle-chevron {

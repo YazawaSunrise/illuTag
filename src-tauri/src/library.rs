@@ -1075,6 +1075,20 @@ fn gallery_scope_where_sql(
             vec![Value::Integer(artist_id)],
         );
     }
+    if scope == "favorite_artists" {
+        return (
+            Cow::Owned(format!(
+                "{active_where} AND {alias}.id IN (
+                    SELECT l.image_id
+                    FROM image_artist_links l
+                    JOIN artist_accounts aa ON aa.id = ({})
+                    WHERE aa.platform = 'x' AND COALESCE(aa.is_favorite, 0) != 0
+                )",
+                artists::EFFECTIVE_ARTIST_SQL,
+            )),
+            Vec::new(),
+        );
+    }
     if let Some(parent_folder_id) = unclassified_only_parent_folder_id {
         return (
             Cow::Owned(format!(

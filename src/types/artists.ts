@@ -20,6 +20,14 @@ export type ArtistAccount = {
   avatarPath?: string | null
   profileSyncedAt?: number | null
   profileSyncStatus?: string | null
+  isFavorite?: boolean
+}
+
+export type ArtistDirectoryItem = {
+  account: ArtistAccount
+  imageCount: number
+  coverImagePath?: string | null
+  coverThumbnailPath?: string | null
 }
 
 export type ArtistDetail = {

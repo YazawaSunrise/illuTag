@@ -5913,6 +5913,9 @@ textarea.folder-input {
   --illu-danger-soft: rgba(226, 112, 112, 0.14);
   --illu-danger-hover: rgba(240, 128, 128, 0.22);
   --illu-danger-border: rgba(240, 128, 128, 0.42);
+  --illu-fav: #fb7185;
+  --illu-fav-soft: rgba(251, 113, 133, 0.16);
+  --illu-fav-border: rgba(251, 113, 133, 0.38);
   --illu-switch-off: #333d4a;
   --illu-switch-on: #55b996;
   --illu-seg-track: #0e1319;
@@ -5948,6 +5951,9 @@ textarea.folder-input {
   --illu-danger-soft: rgba(201, 68, 68, 0.09);
   --illu-danger-hover: rgba(201, 68, 68, 0.16);
   --illu-danger-border: rgba(201, 68, 68, 0.34);
+  --illu-fav: #e15b75;
+  --illu-fav-soft: rgba(225, 91, 117, 0.12);
+  --illu-fav-border: rgba(225, 91, 117, 0.34);
   --illu-switch-off: #cbd5e1;
   --illu-switch-on: #2b6f5a;
   --illu-seg-track: #e9eff6;
@@ -6351,4 +6357,20 @@ textarea.folder-input {
 
 .i-icon svg {
   display: block;
+}
+
+.sidebar__nav-badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--illu-surface-3);
+  color: var(--illu-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.sidebar__nav-button.is-active .sidebar__nav-badge {
+  background: var(--illu-surface);
+  color: var(--illu-accent-text);
 }
