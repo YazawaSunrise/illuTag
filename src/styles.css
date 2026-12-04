@@ -6374,3 +6374,7 @@ textarea.folder-input {
   background: var(--illu-surface);
   color: var(--illu-accent-text);
 }
+
+.app-shell.is-titlebar-pinned .artists-view__header {
+  padding-top: calc(16px + var(--app-titlebar-offset));
+}

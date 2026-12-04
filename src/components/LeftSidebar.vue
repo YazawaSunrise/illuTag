@@ -43,6 +43,7 @@ defineProps<{
   settingsOpen: boolean
   activeUserFolderId: number | 'all' | 'random' | 'favorites' | 'unclassified' | 'trash' | null
   activeArtistId: number | null
+  artistReturnTarget?: 'directory' | 'favorite_artists' | 'gallery'
   favoriteArtistsGalleryActive: boolean
   artistDirectoryCount: number
   favoriteArtistCount: number
@@ -144,7 +145,7 @@ defineProps<{
         <button
           class="sidebar__nav-button"
           type="button"
-          :class="{ 'is-active': viewMode === 'artists' || (viewMode === 'gallery' && activeArtistId !== null) }"
+          :class="{ 'is-active': viewMode === 'artists' || (viewMode === 'gallery' && activeArtistId !== null && artistReturnTarget !== 'favorite_artists') }"
           @click="handlers.showArtistsDirectory()"
         >
           <span class="sidebar__nav-content">
@@ -157,7 +158,7 @@ defineProps<{
         <button
           class="sidebar__nav-button"
           type="button"
-          :class="{ 'is-active': viewMode === 'gallery' && favoriteArtistsGalleryActive }"
+          :class="{ 'is-active': viewMode === 'gallery' && (favoriteArtistsGalleryActive || (activeArtistId !== null && artistReturnTarget === 'favorite_artists')) }"
           @click="handlers.showFavoriteArtistsGallery()"
         >
           <span class="sidebar__nav-content">

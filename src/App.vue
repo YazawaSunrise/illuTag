@@ -212,6 +212,15 @@ const galleryUsesPages = computed(() => Boolean(isArtistFilteredGallery.value ||
 const artistDirectory = ref<ArtistDirectoryItem[]>([])
 const artistDirectoryLoading = ref(false)
 const artistsViewInitialTab = ref<'all' | 'favorites'>('all')
+const artistsDirectoryScrollTop = ref(0)
+const artistsDirectorySearchQuery = ref('')
+const artistsDirectorySort = ref<'fav_first' | 'count_desc' | 'name_asc'>('fav_first')
+const artistGalleryReturnTarget = ref<'directory' | 'favorite_artists' | 'gallery'>('directory')
+const artistReturnLabel = computed(() => {
+  if (artistGalleryReturnTarget.value === 'favorite_artists') return '返回收藏画师'
+  if (artistGalleryReturnTarget.value === 'gallery') return '返回图库'
+  return '返回画师列表'
+})
 const favoritedArtistDirectoryItems = computed(() =>
   artistDirectory.value.filter((item) => Boolean(item.account.isFavorite)),
 )
@@ -985,8 +994,19 @@ function onArtistSettingsSaved(config: ArtistConfig) {
   }
 }
 
-function showArtistGallery(account: ArtistAccount) {
+function showArtistGallery(
+  account: ArtistAccount,
+  returnTarget?: 'directory' | 'favorite_artists' | 'gallery',
+) {
   closeImageDetail()
+  const resolvedTarget =
+    returnTarget ??
+    (favoriteArtistsGalleryActive.value
+      ? 'favorite_artists'
+      : activeArtist.value
+        ? artistGalleryReturnTarget.value
+        : 'gallery')
+  artistGalleryReturnTarget.value = resolvedTarget
   if (activeArtist.value?.id === account.id && viewMode.value === 'gallery') return
   favoriteArtistsGalleryActive.value = false
   showAllImages()
@@ -995,12 +1015,14 @@ function showArtistGallery(account: ArtistAccount) {
   activeArtist.value = account
 }
 
-function showArtistsDirectory(tab: 'all' | 'favorites' = 'all') {
+function showArtistsDirectory(tab?: 'all' | 'favorites') {
   closeSettings()
   closeImageDetail()
   saveActiveReferenceBoardBeforeLeaving()
   activeReferenceBoardId.value = null
-  artistsViewInitialTab.value = tab
+  if (tab) {
+    artistsViewInitialTab.value = tab
+  }
   leaveArtistGallery()
   viewMode.value = 'artists'
   void loadArtistDirectory()
@@ -1035,8 +1057,21 @@ async function toggleArtistFavorite(account: ArtistAccount) {
 }
 
 function returnToArtistsDirectory() {
-  const wasFavFeed = favoriteArtistsGalleryActive.value && !activeArtist.value
-  showArtistsDirectory(wasFavFeed ? 'favorites' : 'all')
+  if (activeArtist.value) {
+    if (artistGalleryReturnTarget.value === 'favorite_artists') {
+      showFavoriteArtistsGallery()
+      return
+    }
+    if (artistGalleryReturnTarget.value === 'gallery') {
+      leaveArtistGallery()
+      return
+    }
+    showArtistsDirectory()
+    return
+  }
+  if (favoriteArtistsGalleryActive.value) {
+    showArtistsDirectory()
+  }
 }
 
 function leaveArtistGallery() {
@@ -4788,7 +4823,7 @@ const leftSidebarHandlers = {
   showFavoriteImages: () => { closeSettings(); leaveArtistGallery(); showFavoriteImages() },
   showUnclassifiedImages: () => { closeSettings(); leaveArtistGallery(); showUnclassifiedImages() },
   showTrashImages: () => { closeSettings(); leaveArtistGallery(); showTrashImages() },
-  showArtistsDirectory: () => showArtistsDirectory('all'),
+  showArtistsDirectory: () => showArtistsDirectory(),
   showFavoriteArtistsGallery,
   openTagManager: () => { closeSettings(); openTagManagerPanel() },
   openFolderSectionMenu,
@@ -4890,7 +4925,7 @@ const galleryViewHandlers = {
   toggleActiveArtistFavorite: () => {
     if (activeArtist.value) void toggleArtistFavorite(activeArtist.value)
   },
-  selectFavoriteArtistFromFeed: (account: ArtistAccount) => showArtistGallery(account),
+  selectFavoriteArtistFromFeed: (account: ArtistAccount) => showArtistGallery(account, 'favorite_artists'),
   setGalleryElement,
   onGalleryScroll,
   setSearchViewportState,
@@ -5342,6 +5377,7 @@ console.info(
       :settings-open="settingsOpen"
       :active-user-folder-id="isArtistFilteredGallery ? null : activeUserFolderId"
       :active-artist-id="activeArtist?.id ?? null"
+      :artist-return-target="artistGalleryReturnTarget"
       :favorite-artists-gallery-active="favoriteArtistsGalleryActive"
       :artist-directory-count="artistDirectory.length"
       :favorite-artist-count="favoritedArtistDirectoryItems.length"
@@ -5412,10 +5448,17 @@ console.info(
             :loading="artistDirectoryLoading"
             :recognition-enabled="Boolean(artistConfig?.enabled)"
             :initial-tab="artistsViewInitialTab"
-            @select-artist="showArtistGallery"
+            :initial-search-query="artistsDirectorySearchQuery"
+            :initial-sort="artistsDirectorySort"
+            :saved-scroll-top="artistsDirectoryScrollTop"
+            @select-artist="showArtistGallery($event, 'directory')"
             @toggle-favorite="toggleArtistFavorite"
             @open-favorite-artists-feed="showFavoriteArtistsGallery"
             @open-artist-settings="openSettings()"
+            @update-scroll-top="artistsDirectoryScrollTop = $event"
+            @update-search-query="artistsDirectorySearchQuery = $event"
+            @update-sort="artistsDirectorySort = $event"
+            @update-tab="artistsViewInitialTab = $event"
           />
 
           <GalleryView
@@ -5446,6 +5489,7 @@ console.info(
             :is-loading="isLoading"
             :large-library-mode="galleryUsesPages"
             :artist-scope-name="activeArtist ? artistName(activeArtist) : ''"
+            :artist-return-label="artistReturnLabel"
             :artist-scope-favorite="Boolean(activeArtist?.isFavorite)"
             :favorite-artists-mode="favoriteArtistsGalleryActive && !activeArtist"
             :favorite-artist-items="favoritedArtistDirectoryItems"
@@ -6428,7 +6472,7 @@ console.info(
                       :key="activeImageDetail.id"
                       :image-id="activeImageDetail.id"
                       :auto-sync-enabled="artistConfig?.autoSyncProfiles ?? true"
-                      @browse="showArtistGallery"
+                      @browse="showArtistGallery($event)"
                       @changed="onArtistAssignmentChanged"
                       @config-updated="onArtistSettingsSaved"
                     />

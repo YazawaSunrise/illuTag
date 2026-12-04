@@ -4,10 +4,12 @@ import CircleDoubleUp from '@icon-park/vue-next/es/icons/CircleDoubleUp'
 import Close from '@icon-park/vue-next/es/icons/Close'
 import CloseSmall from '@icon-park/vue-next/es/icons/CloseSmall'
 import Delete from '@icon-park/vue-next/es/icons/Delete'
+import Down from '@icon-park/vue-next/es/icons/Down'
 import Left from '@icon-park/vue-next/es/icons/Left'
 import LoadingOne from '@icon-park/vue-next/es/icons/LoadingOne'
 import Search from '@icon-park/vue-next/es/icons/Search'
 import Star from '@icon-park/vue-next/es/icons/Star'
+import Up from '@icon-park/vue-next/es/icons/Up'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SegmentedMasonry from './SegmentedMasonry.vue'
 import { artistName, type ArtistDirectoryItem } from '../types/artists'
@@ -70,6 +72,7 @@ const props = defineProps<{
   isLoading: boolean
   largeLibraryMode: boolean
   artistScopeName: string
+  artistReturnLabel?: string
   artistScopeFavorite?: boolean
   favoriteArtistsMode?: boolean
   favoriteArtistItems?: ArtistDirectoryItem[]
@@ -117,6 +120,42 @@ const batchSweepState = ref<{
   lastPaintedImageId: string | null
 } | null>(null)
 const suppressBatchImageClickOnce = ref(false)
+const favArtistPillsRef = ref<HTMLElement | null>(null)
+const favArtistPillsExpanded = ref(false)
+const favArtistPillsOverflow = ref(false)
+let favArtistPillsResizeObserver: ResizeObserver | null = null
+
+function syncFavArtistPillsOverflow() {
+  const el = favArtistPillsRef.value
+  if (!el) {
+    favArtistPillsOverflow.value = false
+    return
+  }
+  favArtistPillsOverflow.value = el.scrollHeight > 68
+}
+
+watch(favArtistPillsRef, (el) => {
+  favArtistPillsResizeObserver?.disconnect()
+  favArtistPillsResizeObserver = null
+  if (!el) {
+    favArtistPillsOverflow.value = false
+    return
+  }
+  void nextTick().then(syncFavArtistPillsOverflow)
+  if (typeof ResizeObserver !== 'undefined') {
+    favArtistPillsResizeObserver = new ResizeObserver(() => {
+      syncFavArtistPillsOverflow()
+    })
+    favArtistPillsResizeObserver.observe(el)
+  }
+})
+
+watch(
+  [() => props.favoriteArtistItems?.length ?? 0, () => props.favoriteArtistsMode],
+  () => {
+    void nextTick().then(syncFavArtistPillsOverflow)
+  },
+)
 
 function clearSearchHideTimer() {
   if (searchHideTimer.value !== null) {
@@ -217,6 +256,8 @@ onBeforeUnmount(() => {
   gallerySectionResizeObserver.value = null
   searchPanelResizeObserver.value?.disconnect()
   searchPanelResizeObserver.value = null
+  favArtistPillsResizeObserver?.disconnect()
+  favArtistPillsResizeObserver = null
   window.removeEventListener('resize', scheduleSearchViewportSync)
   window.removeEventListener('pointermove', trackPointerPosition)
   window.removeEventListener('pointerdown', onWindowPointerDown)
@@ -1104,7 +1145,7 @@ function onSearchWheel(event: WheelEvent) {
         @click="handlers.returnToArtistsDirectory()"
       >
         <Left theme="outline" :size="15" :stroke-width="3" :fill="['currentColor']" aria-hidden="true" />
-        <span>{{ favoriteArtistsMode ? '返回画师卡片' : '返回画师列表' }}</span>
+        <span>{{ favoriteArtistsMode ? '返回画师卡片' : (artistReturnLabel || '返回画师列表') }}</span>
       </button>
 
       <template v-if="artistScopeName">
@@ -1147,17 +1188,47 @@ function onSearchWheel(event: WheelEvent) {
           <span>收藏画师全部作品</span>
           <CloseSmall :size="16" />
         </button>
-        <div v-if="favoriteArtistItems && favoriteArtistItems.length > 0" class="gallery-fav-artist-pills">
-          <button
-            v-for="item in favoriteArtistItems"
-            :key="item.account.id"
-            type="button"
-            class="gallery-fav-artist-chip"
-            :title="`查看 ${artistName(item.account)} 的作品 (${item.imageCount})`"
-            @click="handlers.selectFavoriteArtistFromFeed(item.account)"
+        <div v-if="favoriteArtistItems && favoriteArtistItems.length > 0" class="gallery-fav-artist-pills-wrap">
+          <div
+            ref="favArtistPillsRef"
+            class="gallery-fav-artist-pills"
+            :class="{ 'is-collapsed': favArtistPillsOverflow && !favArtistPillsExpanded }"
           >
-            <span>{{ artistName(item.account) }}</span>
-            <small>{{ item.imageCount }}</small>
+            <button
+              v-for="item in favoriteArtistItems"
+              :key="item.account.id"
+              type="button"
+              class="gallery-fav-artist-chip"
+              :title="`查看 ${artistName(item.account)} 的作品 (${item.imageCount})`"
+              @click="handlers.selectFavoriteArtistFromFeed(item.account)"
+            >
+              <span>{{ artistName(item.account) }}</span>
+              <small>{{ item.imageCount }}</small>
+            </button>
+          </div>
+          <button
+            v-if="favArtistPillsOverflow || favArtistPillsExpanded"
+            type="button"
+            class="gallery-fav-artist-expand"
+            @click="favArtistPillsExpanded = !favArtistPillsExpanded"
+          >
+            <span>{{ favArtistPillsExpanded ? '收起' : `展开全部 (${favoriteArtistItems.length})` }}</span>
+            <Up
+              v-if="favArtistPillsExpanded"
+              theme="outline"
+              :size="13"
+              :stroke-width="3"
+              :fill="['currentColor']"
+              aria-hidden="true"
+            />
+            <Down
+              v-else
+              theme="outline"
+              :size="13"
+              :stroke-width="3"
+              :fill="['currentColor']"
+              aria-hidden="true"
+            />
           </button>
         </div>
       </template>
@@ -1270,11 +1341,48 @@ function onSearchWheel(event: WheelEvent) {
   white-space: nowrap;
 }
 
+.gallery-fav-artist-pills-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
 .gallery-fav-artist-pills {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  width: 100%;
+}
+
+.gallery-fav-artist-pills.is-collapsed {
+  max-height: 62px;
+  overflow: hidden;
+}
+
+.gallery-fav-artist-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--illu-border);
+  border-radius: 999px;
+  background: var(--illu-surface-2);
+  color: var(--illu-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.gallery-fav-artist-expand:hover {
+  border-color: var(--illu-accent-border);
+  background: var(--illu-accent-soft);
+  color: var(--illu-accent-text);
 }
 
 .gallery-fav-artist-chip {
